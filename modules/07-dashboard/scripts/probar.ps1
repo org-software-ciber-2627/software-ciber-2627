@@ -307,6 +307,11 @@ try {
     if ((Get-Code 'http://localhost:8007/api/escaner/scans' 'Post') -eq 403) { Ok 'dashboard: el proxy del Escaner rechaza metodos distintos de GET (403)' } else { Bad 'dashboard: el proxy del Escaner deja pasar metodos distintos de GET' }
 
     # Higiene: el Dockerfile solo debe publicar el mock del SIEM, no el codigo de los mocks de Python.
+    # Proxy hacia el Escaner real (nginx reenvia /api/escaner/ a escaner:80). Solo GET.
+    if ((Get-Text 'http://localhost:8007/ESCANER-client.js') -match '/api/escaner/scans') { Ok 'dashboard: el JS pide los escaneos al proxy /api/escaner/scans' } else { Bad 'dashboard: ESCANER-client.js no apunta a /api/escaner/scans' }
+    if ((Get-Code 'http://localhost:8007/api/escaner/scans') -eq 200) { Ok 'dashboard: el proxy llega a GET /scans del Escaner real' } else { Bad 'dashboard: /api/escaner/scans no responde 200 (502 = Escaner no alcanzable)' }
+    if ((Get-Text 'http://localhost:8007/api/escaner/scans/no-existe/report') -match 'SCAN_NOT_FOUND') { Ok 'dashboard: el informe de un escaneo inexistente devuelve SCAN_NOT_FOUND' } else { Bad 'dashboard: el informe del Escaner no cumple el contrato (404 con SCAN_NOT_FOUND)' }
+    if ((Get-Code 'http://localhost:8007/api/escaner/scans' 'Post') -eq 403) { Ok 'dashboard: el proxy del Escaner rechaza metodos distintos de GET (403)' } else { Bad 'dashboard: el proxy del Escaner deja pasar metodos distintos de GET' }
     if ((Get-Code 'http://localhost:8007/mocks/mock_SOAR/app.py') -eq 404) {
         Ok 'dashboard: el codigo de los mocks de Python no se publica en la web'
     } else {
@@ -321,7 +326,11 @@ try {
         if ((Get-Text 'http://localhost:5002/health') -match '"ok"') { Ok 'mock Escaner: /health responde' } else { Bad 'mock Escaner: /health' }
         $n = Count-Key 'http://localhost:5002/events' 'scan_id'
         if ($n -eq 2) { Ok 'mock Escaner: GET /events devuelve 2 escaneos' } else { Bad "mock Escaner: /events devuelve $n (esperaba 2)" }
+<<<<<<< HEAD
         $e = 'http://localhost:5002'
+=======
+                $e = 'http://localhost:5002'
+>>>>>>> 2b455dd (Hallazgos del escaner: proxy, cliente, vista y pruebas)
         $idOk = '5b0f1c6e-7a3d-4e21-9c58-0d1f2a3b4c01'
         $idCurso = '5b0f1c6e-7a3d-4e21-9c58-0d1f2a3b4c02'
         if ((Get-Code "$e/scans") -eq 200) { Ok 'mock Escaner: GET /scans responde 200' } else { Bad 'mock Escaner: GET /scans' }
