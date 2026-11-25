@@ -308,10 +308,19 @@ try {
 
     # Higiene: el Dockerfile solo debe publicar el mock del SIEM, no el codigo de los mocks de Python.
     # Proxy hacia el Escaner real (nginx reenvia /api/escaner/ a escaner:80). Solo GET.
+    # El informe de un escaneo inexistente responde 404: se lee el cuerpo con Get-ErrorBody porque
+    # Get-Text devuelve cadena vacia ante cualquier codigo de error.
     if ((Get-Text 'http://localhost:8007/ESCANER-client.js') -match '/api/escaner/scans') { Ok 'dashboard: el JS pide los escaneos al proxy /api/escaner/scans' } else { Bad 'dashboard: ESCANER-client.js no apunta a /api/escaner/scans' }
     if ((Get-Code 'http://localhost:8007/api/escaner/scans') -eq 200) { Ok 'dashboard: el proxy llega a GET /scans del Escaner real' } else { Bad 'dashboard: /api/escaner/scans no responde 200 (502 = Escaner no alcanzable)' }
-    if ((Get-Text 'http://localhost:8007/api/escaner/scans/no-existe/report') -match 'SCAN_NOT_FOUND') { Ok 'dashboard: el informe de un escaneo inexistente devuelve SCAN_NOT_FOUND' } else { Bad 'dashboard: el informe del Escaner no cumple el contrato (404 con SCAN_NOT_FOUND)' }
+    $urlNoExiste = 'http://localhost:8007/api/escaner/scans/no-existe/report'
+    if (((Get-Code $urlNoExiste) -eq 404) -and ((Get-ErrorBody $urlNoExiste) -match 'SCAN_NOT_FOUND')) {
+        Ok 'dashboard: el informe de un escaneo inexistente devuelve 404 con SCAN_NOT_FOUND'
+    } else {
+        Bad 'dashboard: el informe del Escaner no cumple el contrato (404 con SCAN_NOT_FOUND)'
+    }
     if ((Get-Code 'http://localhost:8007/api/escaner/scans' 'Post') -eq 403) { Ok 'dashboard: el proxy del Escaner rechaza metodos distintos de GET (403)' } else { Bad 'dashboard: el proxy del Escaner deja pasar metodos distintos de GET' }
+
+    # Higiene: el Dockerfile solo debe publicar el mock del SIEM, no el codigo de los mocks de Python.
     if ((Get-Code 'http://localhost:8007/mocks/mock_SOAR/app.py') -eq 404) {
         Ok 'dashboard: el codigo de los mocks de Python no se publica en la web'
     } else {
