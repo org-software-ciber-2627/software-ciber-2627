@@ -230,19 +230,17 @@ def test_health_is_public_when_identity_is_unavailable(soar_api, monkeypatch) ->
 
 
 @pytest.mark.parametrize(
-    ("token", "write_allowed"),
+    ("token", "allowed"),
     [("tok-analista", True), ("tok-admin", True), ("tok-servicio", False)],
 )
 def test_allowed_roles_can_read_and_write_as_per_contract(
-    soar_api, token: str, write_allowed: bool
+    soar_api, token: str, allowed: bool
 ) -> None:
+    # SB-85, criterio 2: el rol servicio recibe 403 en todos los endpoints, también en los GET
     request, incident_id, _ = soar_api
     for method, path, body in _protected_endpoints(incident_id):
         status, _ = request(method, path, token=token, body=body)
-        if method == "GET" or write_allowed:
-            assert status == 200
-        else:
-            assert status == 403
+        assert status == (200 if allowed else 403), (method, path)
 
 
 def test_guest_role_is_forbidden_from_all_protected_endpoints(soar_api) -> None:

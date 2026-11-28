@@ -28,6 +28,7 @@ Este documento define tanto la estructura interna de un incidente como el contra
   "details": {"service": "ssh", "username": "root"},
   "alert_key": "SIEM-ALERT-EJEMPLO-002"
 }
+```
 
 ## Campos
 
@@ -68,3 +69,23 @@ Son los de HU6 (ver `status.md`):
 - `medium`
 - `high`
 - `critical`
+
+---
+
+## 2. Contrato público congelado de `GET /incidents` (HU12.2, `SB-71`)
+
+`GET /incidents` devuelve `200` con una lista directa de incidentes (`[]` si no hay ninguno). Es el
+formato acordado con el Módulo 7 (Dashboard): los campos nunca se renombran ni se eliminan; como mucho
+se añaden. Cada elemento tiene exactamente estos 16 campos:
+
+`id`, `alert_key`, `alert`, `first_seen`, `incident_id`, `alert_id`, `event_type`, `severity`,
+`priority`, `source_ip`, `status`, `created_at`, `resolved_at`, `applied_playbook`, `automation` y
+`responses`.
+
+- `alert` es la alerta cruda del SIEM con `credential` y `username` enmascarados como `"***"` (HU12.1).
+- `status` toma uno de los estados de la sección 1: `open`, `in_progress`, `contained` o `closed`.
+- `tests/test_contract_incidents.py` comprueba estas 16 claves, sus tipos y el enmascarado.
+
+El tipo, si admite `null` y el significado de cada campo, la regla de `applied_playbook` y los ejemplos
+están en [`contract/README.md`](README.md#get-incidents); hay respuestas reales en
+[`api-examples/incidents.json`](api-examples/incidents.json).

@@ -19,14 +19,16 @@ válido, o `401` si no lo es.
 
 | Endpoint | Roles permitidos |
 |---|---|
-| `GET /incidents` | `analista`, `admin`, `servicio` |
-| `GET /incidents/{id}/responses` | `analista`, `admin`, `servicio` |
-| `GET /incidents/{id}/history` | `analista`, `admin`, `servicio` |
-| `GET /metrics` | `analista`, `admin`, `servicio` |
-| `GET /blacklist` | `analista`, `admin`, `servicio` |
+| `GET /incidents` | `analista`, `admin` |
+| `GET /incidents/{id}/responses` | `analista`, `admin` |
+| `GET /incidents/{id}/history` | `analista`, `admin` |
+| `GET /metrics` | `analista`, `admin` |
+| `GET /blacklist` | `analista`, `admin` |
 | `POST /incidents/{id}/status` | `analista`, `admin` |
 | `POST /poll` | `analista`, `admin` |
 | `GET /health` | Público (lo usan el healthcheck de `docker-compose` y el CI) |
+
+El rol `servicio` recibe `403` en todos los endpoints.
 
 ### Errores de autenticación
 
@@ -77,7 +79,7 @@ curl -i '<SOAR_URL>/incidents/INC-INEXISTENTE/history'
 ```
 
 ```sh
-# Token válido con rol servicio (sin permiso para POST):
+# Token válido con rol servicio (sin permiso en ningún endpoint):
 curl -i -H "Authorization: Bearer <token>" -X POST '<SOAR_URL>/poll'
 ```
 

@@ -45,8 +45,8 @@ SIEM_URL = os.getenv("SIEM_URL") or os.getenv("SIEM_API_URL") or "http://siem:80
 SIEM_URL = SIEM_URL.rstrip("/").removesuffix("/alerts")
 POLL_INTERVAL_SECONDS = float(os.getenv("POLL_INTERVAL_SECONDS", os.getenv("SOAR_POLLING_INTERVAL", "0")))
 AUTH_CLIENT = IdentityAuthClient()
-READ_ROLES = {"analista", "admin", "servicio"}
-WRITE_ROLES = {"analista", "admin"}
+# HU20 (SB-85): solo analista y admin; el rol servicio recibe 403 en todos los endpoints
+ALLOWED_ROLES = {"analista", "admin"}
 _auth_warning_lock = threading.Lock()
 _auth_warning_emitted = False
 
@@ -315,7 +315,7 @@ class SoarHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         try:
-            authenticated, _ = self.authenticate(READ_ROLES)
+            authenticated, _ = self.authenticate(ALLOWED_ROLES)
             if not authenticated:
                 return
             self.handle_get(urlparse(self.path).path)
@@ -325,7 +325,7 @@ class SoarHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
-            authenticated, _ = self.authenticate(WRITE_ROLES)
+            authenticated, _ = self.authenticate(ALLOWED_ROLES)
             if not authenticated:
                 return
             self.handle_post(urlparse(self.path).path)
