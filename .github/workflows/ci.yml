@@ -158,3 +158,36 @@ jobs:
 
       - name: Run dashboard tests
         run: npm test
+  contract-tests-identidad:
+    name: contract-tests-identidad
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate throwaway secrets
+        run: |
+          for pair in "JWT_SECRET_KEY=$(openssl rand -hex 32)" "AES_KEY=$(openssl rand -base64 32)" "SIEM_DB_PASSWORD=$(openssl rand -hex 16)"; do
+            echo "::add-mask::${pair#*=}"
+            echo "${pair}" >> "$GITHUB_ENV"
+          done
+
+      - name: Start Identidad (real service)
+        run: docker compose up -d --build --wait identidad
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install contract test dependencies
+        run: pip install -r modules/01-identidad/tests/contracts/requirements.txt
+
+      - name: Run contract tests
+        run: pytest modules/01-identidad/tests/contracts -v
+
+      - name: Identidad logs (on failure)
+        if: failure()
+        run: docker compose logs identidad
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
