@@ -65,7 +65,7 @@ peticiones concurrentes.
 | `SOAR_SERVICE_USER` | `svc-soar` | Cuenta de servicio con la que el SOAR hace login |
 | `SOAR_SERVICE_PASSWORD` | vacía | Contraseña de esa cuenta. Vacía, no se envía token al SIEM. Nunca en el repositorio |
 | `BLACKLIST_EXCLUDED_NETWORKS` | vacía | Redes que nunca se meten en la lista negra, separadas por comas (p. ej. la subred del docker-compose). Loopback y `0.0.0.0` se excluyen siempre |
-| `SOAR_AUTH_RETRY_SECONDS` | `300` | Segundos sin reintentar el login tras un `401` o `429` de Identidad, para no bloquear la cuenta |
+| `SOAR_AUTH_RETRY_SECONDS` | `300` | Segundos sin reintentar el login tras un `401` o `429` de Identidad, para no bloquear la cuenta. Ante un `429` con `Retry-After` (en segundos) se espera el mayor de los dos valores |
 | `LOG_LEVEL` | `INFO` | Nivel de log |
 
 ## Tests

@@ -19,12 +19,15 @@ class _MockEcosystemHandler(BaseHTTPRequestHandler):
     force_503 = False
     always_401 = False
     login_429 = False
+    login_retry_after: str | None = None
 
-    def _send_json(self, status: int, body: dict | list) -> None:
+    def _send_json(self, status: int, body: dict | list, headers: dict[str, str] | None = None) -> None:
         raw = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -34,7 +37,9 @@ class _MockEcosystemHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
             if type(self).login_429:
-                self._send_json(429, {"error": "too_many_attempts"})
+                retry_after = type(self).login_retry_after
+                headers = {"Retry-After": retry_after} if retry_after is not None else None
+                self._send_json(429, {"error": "too_many_attempts"}, headers)
             elif body.get("username") == "svc-soar" and body.get("password") == "clave-test-segura":
                 token = "jwt-token-renovado" if type(self).login_calls > 1 else "jwt-token-inicial"
                 type(self).valid_token = token
@@ -69,6 +74,7 @@ def _start_mock_server() -> tuple[ThreadingHTTPServer, str]:
     _MockEcosystemHandler.force_503 = False
     _MockEcosystemHandler.always_401 = False
     _MockEcosystemHandler.login_429 = False
+    _MockEcosystemHandler.login_retry_after = None
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _MockEcosystemHandler)
     port = server.server_address[1]
@@ -202,6 +208,76 @@ def test_rejected_login_is_not_retried_until_the_wait_is_over(login_429) -> None
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_429_with_retry_after_waits_the_longer_time() -> None:
+    server, base_url = _start_mock_server()
+    _MockEcosystemHandler.login_429 = True
+    _MockEcosystemHandler.login_retry_after = "900"
+    try:
+        clock = _FakeClock()
+        client = _client(base_url, clock)
+        with pytest.raises(AuthClientError, match="HTTP 429"):
+            client.get_token()
+
+        # SB-84: Retry-After (900 s) es mayor que SOAR_AUTH_RETRY_SECONDS (300 s)
+        clock.now += 301
+        with pytest.raises(AuthClientError, match="no se reintenta"):
+            client.get_token()
+        assert _MockEcosystemHandler.login_calls == 1
+
+        clock.now += 600  # 901 s desde el 429
+        with pytest.raises(AuthClientError, match="HTTP 429"):
+            client.get_token()
+        assert _MockEcosystemHandler.login_calls == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("retry_after", ["no-es-un-numero", "-5", "Wed, 21 Oct 2026 07:28:00 GMT", "60"])
+def test_429_with_invalid_or_shorter_retry_after_waits_retry_seconds(retry_after) -> None:
+    server, base_url = _start_mock_server()
+    _MockEcosystemHandler.login_429 = True
+    _MockEcosystemHandler.login_retry_after = retry_after
+    try:
+        clock = _FakeClock()
+        client = _client(base_url, clock)
+        with pytest.raises(AuthClientError, match="HTTP 429"):
+            client.get_token()
+
+        clock.now += 299
+        with pytest.raises(AuthClientError, match="no se reintenta"):
+            client.get_token()
+        assert _MockEcosystemHandler.login_calls == 1
+
+        clock.now += 2  # 301 s: se usa SOAR_AUTH_RETRY_SECONDS (300 s)
+        with pytest.raises(AuthClientError, match="HTTP 429"):
+            client.get_token()
+        assert _MockEcosystemHandler.login_calls == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_401_ignores_retry_after_and_waits_retry_seconds(monkeypatch) -> None:
+    calls = []
+
+    def rejected(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {"Retry-After": "900"}, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", rejected)
+    clock = _FakeClock()
+    client = _client("http://identidad", clock, password="clave-incorrecta")
+    with pytest.raises(AuthClientError, match="HTTP 401"):
+        client.get_token()
+
+    # El 401 no mira Retry-After: a los 301 s ya se reintenta
+    clock.now += 301
+    with pytest.raises(AuthClientError, match="HTTP 401"):
+        client.get_token()
+    assert len(calls) == 2
 
 
 def test_successful_login_after_the_wait_clears_it() -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import urllib.error
@@ -100,8 +101,14 @@ class IdentityAuthClient:
         except urllib.error.HTTPError as error:
             logger.error("Error HTTP (%s) al autenticar %s contra Módulo 01", error.code, self.username)
             if error.code in REJECTED_LOGIN_CODES:
-                self._login_blocked_until = self._clock() + self.retry_seconds
-                logger.warning("No se reintentará el login de %s durante %s s", self.username, self.retry_seconds)
+                wait = self.retry_seconds
+                if error.code == 429:
+                    # SB-84: ante un 429 se respeta Retry-After si pide esperar más que SOAR_AUTH_RETRY_SECONDS
+                    retry_after = _retry_after_seconds(error)
+                    if retry_after is not None:
+                        wait = max(wait, retry_after)
+                self._login_blocked_until = self._clock() + wait
+                logger.warning("No se reintentará el login de %s durante %s s", self.username, wait)
             raise AuthClientError(f"Login rechazado por Módulo 01 (HTTP {error.code})") from error
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
             logger.error("Error de red o formato al autenticar contra Módulo 01: %s", error)
@@ -116,6 +123,20 @@ class IdentityAuthClient:
         self._login_blocked_until = 0.0
         logger.info("Token de servicio renovado correctamente para %s", self.username)
         return token
+
+
+def _retry_after_seconds(error: urllib.error.HTTPError) -> float | None:
+    """Segundos de la cabecera Retry-After, o None si no viene o no es un número no negativo."""
+    raw = error.headers.get("Retry-After") if error.headers is not None else None
+    if raw is None:
+        return None
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return value
 
 
 def _extract_token(body: Any) -> str | None:
