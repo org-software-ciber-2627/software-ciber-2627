@@ -254,6 +254,19 @@ services:
     build: ./modules/08-pentesting
     ports:
       - "8008:80"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://pentest-mysql:3306/g8_sw?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${PENTEST_DB_PASSWORD:-pentest_dev}
+      PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot:80}
+      SIEM_ENABLED: ${SIEM_ENABLED:-true}
+      SIEM_URL: ${SIEM_URL:-http://siem:80/events}
+      IDENTITY_LOGIN_URL: ${IDENTITY_LOGIN_URL:-http://identidad:80/auth/login}
+      SIEM_AUTH_USER: ${SIEM_AUTH_USER:-svc-pentesting}
+      SIEM_AUTH_PASSWORD: ${SERVICE_PASSWORD_PENTESTING:-}
+    depends_on:
+      pentest-mysql:
+        condition: service_healthy
     networks:
       - ciberurjc
       - honeypot-publica
@@ -262,7 +275,23 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 5s
+      start_period: 30s
+
+  pentest-mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: g8_sw
+      MYSQL_ROOT_PASSWORD: ${PENTEST_DB_PASSWORD:-pentest_dev}
+    volumes:
+      - pentest-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 60s
+    networks:
+      - ciberurjc
 
 networks:
   ciberurjc:
@@ -288,3 +317,4 @@ volumes:
   soar-data:
   escaner-data:
   siem-postgres-data:
+  pentest-db-data:
