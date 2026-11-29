@@ -124,10 +124,11 @@ services:
     environment:
       PORT: "80"
       SIEM_URL: ${SIEM_URL:-http://siem:80/events}
-      IDENTITY_URL: ${IDENTITY_URL:-http://identidad:80}
+      IDENTITY_URL: ${IDENTIDAD_URL:-http://identidad:80}
       SCAN_DB_PATH: /data/scans.db
+      # Cuenta propia del escáner (Identidad 1.4.0): la misma variable crea svc-escaner en identidad
       SIEM_SVC_USER: ${SIEM_SVC_USER:-svc-escaner}
-      SIEM_SVC_PASSWORD: ${SIEM_SVC_PASSWORD:-}
+      SIEM_SVC_PASSWORD: ${SERVICE_PASSWORD_ESCANER:-}
       SIEM_TOKEN_REFRESH_SECONDS: ${SIEM_TOKEN_REFRESH_SECONDS:-1500}
     volumes:
       - escaner-data:/data
