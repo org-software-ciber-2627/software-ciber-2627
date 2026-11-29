@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, equipo-**]
+    branches: [main, equipo-**, integracion/**]
   push:
-    branches: [main, equipo-**]
+    branches: [main, equipo-**, integracion/**]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
   build-and-health:
     name: build-and-health
     runs-on: ubuntu-latest
-    if: github.base_ref == 'main' || github.ref_name == 'main'
+    if: github.base_ref == 'main' || github.ref_name == 'main' || startsWith(github.base_ref, 'integracion/') || startsWith(github.ref_name, 'integracion/')
     steps:
       - uses: actions/checkout@v4
 
