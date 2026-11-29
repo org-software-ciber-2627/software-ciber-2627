@@ -352,6 +352,23 @@ try {
         Write-Host '  (mocks de SOAR y Escaner: no estan en esta rama; se omiten)'
     }
 
+    # Salud de los modulos (proxy /api/salud/)
+    if ((Get-Text 'http://localhost:8007/SALUD-client.js') -match '/api/salud/') { Ok 'salud: el JS consulta el proxy /api/salud/' } else { Bad 'salud: SALUD-client.js no apunta a /api/salud/' }
+    if ((Get-Code 'http://localhost:8007/api/salud/identidad') -eq 200) { Ok 'salud: modulo disponible (identidad) responde 200' } else { Bad 'salud: /api/salud/identidad no responde 200' }
+    if ((Get-Code 'http://localhost:8007/api/salud/identidad' 'Post') -eq 403) { Ok 'salud: el proxy rechaza metodos distintos de GET (403)' } else { Bad 'salud: el proxy de salud deja pasar metodos distintos de GET' }
+        # Modulo no disponible: solo si esta ejecucion arranco los contenedores
+    if ($script:Arrancado) {
+        Push-Location $Raiz
+        docker compose --env-file $EnvF -p $Proj stop identidad *> $null
+        Pop-Location
+        $c = Get-Code 'http://localhost:8007/api/salud/identidad'
+        if (($c -eq 502) -or ($c -eq 504)) { Ok "salud: modulo no disponible (identidad parada) da $c" } else { Bad "salud: con identidad parada el proxy da $c (esperaba 502 o 504)" }
+        # Se vuelve a levantar para que la prueba visual y el login funcionen
+        Push-Location $Raiz
+        docker compose --env-file $EnvF -p $Proj start identidad *> $null
+        Pop-Location
+        for ($i = 0; $i -lt 15; $i++) { if (Test-Url 'http://localhost:8001/health') { break }; Start-Sleep -Seconds 2 }
+    }
     # --- 6. Resultado y prueba visual -------------------------------------------
     Write-Host ''
     if (-not $script:Fallo) { Write-Host 'TODO CORRECTO' -ForegroundColor Green } else { Write-Host 'HAY FALLOS (arriba)' -ForegroundColor Red }
