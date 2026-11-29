@@ -194,11 +194,16 @@ services:
       - "8006:80"
     environment:
       SIEM_URL: ${SIEM_URL:-http://siem:80}
+      IDENTITY_URL: ${IDENTIDAD_URL:-http://identidad:80}
+      SOAR_SERVICE_USER: ${SOAR_SERVICE_USER:-svc-soar}
+      SOAR_SERVICE_PASSWORD: ${SERVICE_PASSWORD_SOAR:-}
       DATABASE_PATH: /data/soar.db
       POLL_INTERVAL_SECONDS: ${SOAR_POLL_INTERVAL_SECONDS:-30}
     volumes:
       - soar-data:/data
     depends_on:
+      identidad:
+        condition: service_healthy
       siem:
         condition: service_healthy
     networks:
