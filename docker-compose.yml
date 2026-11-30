@@ -259,7 +259,7 @@ services:
       SERVER_PORT: "80"
       SPRING_DATASOURCE_URL: jdbc:mysql://pentest-mysql:3306/g8_sw?createDatabaseIfNotExist=true
       SPRING_DATASOURCE_USERNAME: root
-      SPRING_DATASOURCE_PASSWORD: ${PENTEST_DB_PASSWORD:-pentest_dev}
+      SPRING_DATASOURCE_PASSWORD: ${PENTEST_DB_PASSWORD:?Define PENTEST_DB_PASSWORD en el entorno (se genera en CI; ver .env.example)}
       PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot:80}
       SIEM_ENABLED: ${SIEM_ENABLED:-true}
       SIEM_URL: ${SIEM_URL:-http://siem:80/events}
