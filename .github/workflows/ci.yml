@@ -32,8 +32,9 @@ jobs:
           echo "::add-mask::${jwt_key}"
           echo "JWT_SECRET_KEY=${jwt_key}" >> "$GITHUB_ENV"
           for name in ADMIN_PASSWORD SERVICE_PASSWORD \
-              SERVICE_PASSWORD_IDS SERVICE_PASSWORD_HONEYPOT SERVICE_PASSWORD_ESCANER \
-              SERVICE_PASSWORD_PENTESTING SERVICE_PASSWORD_SOAR SERVICE_PASSWORD_SIEM; do
+            SERVICE_PASSWORD_IDS SERVICE_PASSWORD_HONEYPOT SERVICE_PASSWORD_ESCANER \
+            SERVICE_PASSWORD_PENTESTING SERVICE_PASSWORD_SOAR SERVICE_PASSWORD_SIEM \
+            PENTEST_DB_PASSWORD; do
             value="$(openssl rand -hex 16)"
             echo "::add-mask::${value}"
             echo "${name}=${value}" >> "$GITHUB_ENV"
