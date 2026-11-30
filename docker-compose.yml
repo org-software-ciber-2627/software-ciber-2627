@@ -204,6 +204,7 @@ services:
       - "8007:80"
     networks:
       - ciberurjc
+      - honeypot-publica
     depends_on:
       identidad:
         condition: service_healthy
@@ -211,6 +212,8 @@ services:
         condition: service_healthy
       honeypot:
         condition: service_healthy
+      honeypot-proxy:
+        condition: service_started
       escaner:
         condition: service_healthy
       siem:
