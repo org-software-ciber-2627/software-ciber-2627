@@ -58,7 +58,7 @@ Ejecución: 30/11/2026 15:56 · SIEM http://localhost:8005 · Identidad http://l
 | `analista` | histórico contiene SEM-135-pentesting-c51d2ed546e5 | presente | presente | ✅ |
 | `analista` | histórico sin los 8 eventos rechazados | ninguno | ninguno | ✅ |
 
-35/35 comprobaciones correctas.
+35/35 comprobaciones correctas. No se omitió ningún caso: las nueve cuentas (seis `svc-*`, `servicio`, `admin` y el analista) iniciaron sesión y ejecutaron todos sus casos.
 ## 2. Tokens válidos, inválidos, expirados y revocados
 
 Ejecutado con `scripts/test-auth.py` contra Identidad y SIEM reales.
@@ -101,8 +101,12 @@ En un ensayo previo sobre la candidata `f92059a` aparecieron cuatro bloqueos. Ni
 
 ## Cómo repetirlo
 
-1. `git switch --detach b8959ef`, `cp .env.example .env` y rellenar con valores de laboratorio todas las contraseñas, incluidas las `SERVICE_PASSWORD_*`. `SECRET_SIEM_DB_PASSWORD` debe coincidir con `SIEM_DB_PASSWORD`.
-2. `docker compose down -v && docker compose up --build -d` y esperar a que todos los servicios estén sanos.
-3. `python3 modules/05-siem/scripts/test-identities.py --md /tmp/matriz.md` (en `b8959ef`, ejecutar la copia de esta PR).
-4. `JWT_SECRET_KEY=… SIEM_URL=http://localhost:8005 python3 modules/05-siem/scripts/test-auth.py` (sin cargar `.env` completo: su `SIEM_URL` apunta a la red interna de Docker).
-5. `docker compose logs soar escaner --since 10m | grep -c " 401"` debe devolver 0.
+El ensayo se ejecuta en un proyecto Compose propio, `sem135-ensayo`, con sus propios contenedores, redes y volúmenes. Así, `docker compose down -v` solo borra los volúmenes del ensayo y no los de otro entorno de la máquina. Los puertos publicados son los mismos que los del entorno habitual, así que antes hay que parar cualquier otro Cyberurjc que esté en marcha (`docker compose down`, sin `-v`, para conservar sus datos).
+
+1. `git switch --detach b8959ef`, `cp .env.example .env` y rellenar con valores de laboratorio todas las contraseñas, incluidas `ADMIN_PASSWORD`, `SERVICE_PASSWORD` y las `SERVICE_PASSWORD_*`. `SECRET_SIEM_DB_PASSWORD` debe coincidir con `SIEM_DB_PASSWORD`.
+2. `export COMPOSE_PROJECT_NAME=sem135-ensayo`. Desde ese momento, todos los `docker compose` de esa terminal usan el proyecto de prueba, incluido el que lanza `test-auth.py` para revisar los logs. Se puede comprobar con `docker compose ls`.
+3. `docker compose up --build -d` y esperar a que todos los servicios estén sanos (`docker compose ps`).
+4. `python3 modules/05-siem/scripts/test-identities.py --md /tmp/matriz.md` (en `b8959ef`, ejecutar la copia de esta PR). Debe terminar con «VALIDACIÓN COMPLETA». Si alguna cuenta no puede iniciar sesión, sus casos aparecen como `OMITIDO`, cuentan como fallo y el resultado es «VALIDACIÓN INCOMPLETA».
+5. `JWT_SECRET_KEY=… SIEM_URL=http://localhost:8005 python3 modules/05-siem/scripts/test-auth.py` (sin cargar `.env` completo: su `SIEM_URL` apunta a la red interna de Docker).
+6. `docker compose logs soar escaner --since 10m | grep -c " 401"` debe devolver 0.
+7. Al terminar, `docker compose down -v` (borra solo los volúmenes de `sem135-ensayo`) y `unset COMPOSE_PROJECT_NAME`.

@@ -10,6 +10,8 @@ Uso (desde la raiz del repo, con el compose levantado):
 
 Lee las contrasenas de .env. Nunca imprime tokens ni contrasenas.
 Cada cuenta hace UN solo login: Identidad bloquea 15 min tras 5 fallos.
+Si una cuenta no puede iniciar sesion, sus casos se marcan como OMITIDOS, cuentan
+como fallo y el resultado final indica VALIDACION INCOMPLETA (codigo de salida 1).
 """
 import argparse
 import copy
@@ -78,17 +80,14 @@ def error_code(body):
 
 
 def login(username, password):
-    """Un unico intento. Devuelve el token o None (sin reintentar)."""
+    """Un unico intento, sin reintentar. Devuelve (token, None) o (None, motivo)."""
     if not password:
-        print(f"AVISO {username}: su contraseña está vacía en .env; se omite")
-        return None
+        return None, "contraseña vacía en .env"
     status, body, _ = call(f"{IDENTITY}/auth/login", "POST",
                            body={"username": username, "password": password})
     if status != 200:
-        print(f"AVISO {username}: login en Identidad devolvió HTTP {status}; se omite "
-              "(no se reintenta para no bloquear la cuenta)")
-        return None
-    return body["token"]
+        return None, f"login en Identidad devolvió HTTP {status} (no se reintenta)"
+    return body["token"], None
 
 
 def register_analyst():
@@ -137,6 +136,13 @@ def main():
 
     rows = []        # (cuenta, operacion, esperado, obtenido, ok)
     accepted, rejected = [], []
+    skipped = []     # (cuenta, motivo, numero de casos omitidos)
+
+    def omit(account, reason, cases):
+        skipped.append((account, reason, cases))
+        rows.append((account, f"{cases} casos sin ejecutar", "ejecutado",
+                     f"OMITIDO: {reason}", False))
+        print(f"OMITIDO {account}: {reason}. No se ejecutan sus {cases} casos")
 
     def check(account, op, expected_status, expected_code, status, body, hdrs=None,
               need_no_store=False):
@@ -157,9 +163,9 @@ def main():
 
     # 2. Productores
     for account, var, source, example in PRODUCERS:
-        token = login(account, env.get(var))
+        token, reason = login(account, env.get(var))
         if token is None:
-            rows.append((account, "login en Identidad", "200", "fallo", False))
+            omit(account, reason, 4)
             continue
         ev = event(example, source)
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
@@ -180,8 +186,10 @@ def main():
         check(account, "GET /alerts", 403, "FORBIDDEN", s, b)
 
     # 3. Consumidor SOAR
-    token = login("svc-soar", env.get("SERVICE_PASSWORD_SOAR"))
-    if token:
+    token, reason = login("svc-soar", env.get("SERVICE_PASSWORD_SOAR"))
+    if token is None:
+        omit("svc-soar", reason, 3)
+    else:
         ev = event("grupo_2_ids_ejemplo_propuesto.json", "soar")
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
         check("svc-soar", "POST /events", 403, "FORBIDDEN", s, b)
@@ -190,12 +198,12 @@ def main():
         check("svc-soar", "GET /events", 403, "FORBIDDEN", s, b)
         s, b, _ = call(f"{SIEM}/alerts", token=token)
         check("svc-soar", "GET /alerts", 200, None, s, b)
-    else:
-        rows.append(("svc-soar", "login en Identidad", "200", "fallo", False))
 
     # 4. Cuenta transitoria `servicio`: no tiene permisos en el SIEM
-    token = login("servicio", env.get("SERVICE_PASSWORD"))
-    if token:
+    token, reason = login("servicio", env.get("SERVICE_PASSWORD"))
+    if token is None:
+        omit("servicio (transitoria)", reason, 2)
+    else:
         ev = event("grupo_2_ids_ejemplo_propuesto.json", "servicio")
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
         check("servicio (transitoria)", "POST /events", 403, "FORBIDDEN", s, b)
@@ -204,8 +212,10 @@ def main():
         check("servicio (transitoria)", "GET /alerts", 403, "FORBIDDEN", s, b)
 
     # 5. admin
-    token = login("admin", env.get("ADMIN_PASSWORD"))
-    if token:
+    token, reason = login("admin", env.get("ADMIN_PASSWORD"))
+    if token is None:
+        omit("admin", reason, 3)
+    else:
         ev = event("grupo_2_ids_ejemplo_propuesto.json", "admin")
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
         check("admin", "POST /events", 403, "FORBIDDEN", s, b)
@@ -242,11 +252,20 @@ def main():
 
     failures = sum(not r[4] for r in rows)
     print(f"\n{len(rows) - failures}/{len(rows)} comprobaciones correctas")
+    if skipped:
+        names = ", ".join(f"{a} ({n} casos)" for a, _, n in skipped)
+        verdict = f"VALIDACIÓN INCOMPLETA: se han omitido los casos de {names}"
+    elif failures:
+        verdict = "VALIDACIÓN FALLIDA: hay comprobaciones que no coinciden con la matriz"
+    else:
+        verdict = "VALIDACIÓN COMPLETA: se han ejecutado todos los casos y todos son correctos"
+    print(verdict)
 
     if args.md:
         now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
         with open(args.md, "w") as f:
             f.write(f"Ejecución: {now} · SIEM {SIEM} · Identidad {IDENTITY}\n\n")
+            f.write(f"**{verdict}.**\n\n")
             f.write("| Cuenta | Operación | Esperado | Obtenido | Resultado |\n")
             f.write("| --- | --- | --- | --- | --- |\n")
             for account, op, exp, got, ok in rows:
