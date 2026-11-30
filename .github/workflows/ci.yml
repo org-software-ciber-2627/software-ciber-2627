@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, equipo-**]
+    branches: [main, equipo-**, integracion/**]
   push:
-    branches: [main, equipo-**]
+    branches: [main, equipo-**, integracion/**]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
   build-and-health:
     name: build-and-health
     runs-on: ubuntu-latest
-    if: github.base_ref == 'main' || github.ref_name == 'main'
+    if: github.base_ref == 'main' || github.ref_name == 'main' || startsWith(github.base_ref, 'integracion/') || startsWith(github.ref_name, 'integracion/')
     steps:
       - uses: actions/checkout@v4
 
@@ -26,15 +26,18 @@ jobs:
       - name: Generate throwaway Identity keys
         run: |
           # SEM-133: el SIEM valida tokens con Identidad; sin estas claves G1 no emite ni valida tokens.
+          # DASHG7-173: ademas se generan ADMIN_PASSWORD y una contrasena por cuenta de servicio
+          # (svc-*), todas aleatorias y de usar y tirar; nada de esto se guarda en el repositorio.
           jwt_key="$(openssl rand -hex 32)"
-          service_password="$(openssl rand -hex 16)"
           echo "::add-mask::${jwt_key}"
-          echo "::add-mask::${service_password}"
           echo "JWT_SECRET_KEY=${jwt_key}" >> "$GITHUB_ENV"
-          echo "SERVICE_PASSWORD=${service_password}" >> "$GITHUB_ENV"
-          escaner_password="$(openssl rand -hex 16)"
-          echo "::add-mask::${escaner_password}"
-          echo "SERVICE_PASSWORD_ESCANER=${escaner_password}" >> "$GITHUB_ENV"
+          for name in ADMIN_PASSWORD SERVICE_PASSWORD \
+              SERVICE_PASSWORD_IDS SERVICE_PASSWORD_HONEYPOT SERVICE_PASSWORD_ESCANER \
+              SERVICE_PASSWORD_PENTESTING SERVICE_PASSWORD_SOAR SERVICE_PASSWORD_SIEM; do
+            value="$(openssl rand -hex 16)"
+            echo "::add-mask::${value}"
+            echo "${name}=${value}" >> "$GITHUB_ENV"
+          done
 
       - name: Build images
         run: docker compose build
@@ -72,6 +75,47 @@ jobs:
             --data @modules/05-siem/contract/examples/grupo_4_scanner_info.json)"
           echo "POST /events con token -> ${status}"
           test "${status}" = "200"
+
+      - name: Check alert flow end to end (DASHG7-173)
+        run: |
+          set -e
+          login() {
+            curl -sf -X POST "http://localhost:8001/auth/login" \
+              -H 'Content-Type: application/json' \
+              -d "{\"username\":\"$1\",\"password\":\"$2\"}" \
+              | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])'
+          }
+          honeypot_token="$(login svc-honeypot "${SERVICE_PASSWORD_HONEYPOT}")"
+          admin_token="$(login admin "${ADMIN_PASSWORD}")"
+          echo "::add-mask::${honeypot_token}"
+          echo "::add-mask::${admin_token}"
+
+          # El honeypot publica HP-101 (severidad medium: genera alerta).
+          status="$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST "http://localhost:8005/events" \
+            -H "Authorization: Bearer ${honeypot_token}" \
+            -H 'Content-Type: application/json' \
+            --data @modules/05-siem/contract/examples/grupo_3_honeypot_actual.json)"
+          echo "POST /events HP-101 con svc-honeypot -> ${status}"
+          test "${status}" = "200"
+
+          # Una cuenta de productor no puede leer alertas (matriz de roles del SIEM).
+          forbidden="$(curl -s -o /dev/null -w '%{http_code}' \
+            "http://localhost:8005/alerts" -H "Authorization: Bearer ${honeypot_token}")"
+          echo "GET /alerts con svc-honeypot -> ${forbidden}"
+          test "${forbidden}" = "403"
+
+          # El admin consulta GET /alerts y debe ver la alerta generada por HP-101.
+          for intento in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -sf "http://localhost:8005/alerts" -H "Authorization: Bearer ${admin_token}" \
+              | python3 -c 'import json, sys; sys.exit(0 if any(a.get("event_id") == "HP-101" for a in json.load(sys.stdin)["alerts"]) else 1)'; then
+              echo "GET /alerts con admin -> contiene la alerta de HP-101"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "GET /alerts con admin no devuelve la alerta de HP-101"
+          exit 1
 
       - name: Check SIEM token validation (SEM-134)
         run: python3 modules/05-siem/scripts/test-auth.py
@@ -188,3 +232,73 @@ jobs:
 
       - name: Run dashboard tests
         run: npm test
+
+  test-escaner:
+    name: test-escaner
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/04-escaner/src
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ../requirements.txt
+
+      - name: Run tests (unitarios + contrato con el Dashboard)
+        run: python -m unittest discover -p 'test_*.py' -v
+
+  test-soar:
+    name: test-soar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/06-soar
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-mock.txt
+
+      - name: Run SOAR tests
+        run: python -m pytest
+
+  contract-tests:
+    name: contract-tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/07-dashboard
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: modules/07-dashboard/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run contract tests
+        run: |
+          node --test \
+            tests/mock-siem.test.js \
+            tests/login.test.js \
+            tests/sesion.test.js \
+            tests/mock-soar.test.js \
+            tests/mock-scanner.test.js \
+            tests/contrato-proveedores.test.js
