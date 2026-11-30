@@ -19,8 +19,15 @@ Monorepo compartido de la asignatura Ingeniería del Software (3º Grado en Cibe
 
 ```bash
 cp .env.example .env
+```
+
+Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y las variables `SERVICE_PASSWORD_*` que requiere la integración. Si `SIEM_DB_PASSWORD` está vacía, Docker Compose no arranca. Usa valores locales de prueba y no compartas ni subas el archivo `.env`.
+
+```bash
 docker compose up --build
 ```
+
+
 
 Cada módulo responde en `http://localhost:80NN/health` con `{"status":"ok","module":"NN-nombre"}`.
 
