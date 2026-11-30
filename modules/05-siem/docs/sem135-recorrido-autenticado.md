@@ -80,6 +80,7 @@ Ejecutado con `scripts/test-auth.py` contra Identidad y SIEM reales.
 | G3 Honeypot | `svc-honeypot` | 6 logins FTP fallidos contra `127.0.0.1:2121` | El honeypot obtuvo su token de Identidad para `svc-honeypot` y envió 12 eventos (`HP-1` a `HP-12`) con HTTP 200, entre ellos `HP-12` (`fuerza_bruta`). Todos aparecen en `GET /events` consultado como analista ✅ |
 | G2 IDS | `svc-ids` | 6 logins fallidos en Identidad desde `203.0.113.50` (`X-Forwarded-For`) | Identidad respondió 401 ×4 y 429 ×2 y envió su auditoría al IDS. El IDS detectó P004 y publicó `IDS-P004-203.0.113.50-20261130T123006Z`| G2 IDS | `svc-ids` | 6 logn | G2 IDS | `svc-ids` | 6 logins fallidos recibe 403, la aceptación del evento confirma que el IDS usó `svc-ids` ✅ |
 | G7 Dashboard | analista | Login en `http://localhost:8007` y consulta de eventos y alertas | El analista inicia sesión a través del proxy del Dashboard (`/api/identidad/auth/login` → 200) y ve en «Últimas alertas» las alertas generadas por los eventos del IDS (P004), el honeypot, el escáner y pentesting. `/api/siem/events` y `/| G7 Dashboard | analista | Login en `http://localhost:8007` y consulta de eventos y alertas | El analista inicia sesión a través del proxy del Dashboard (`/api/identidad/auth/login` → 200) y ve en «Últimas alertas» las alertas generadas por los eventos del IDS (P004), el honeypot, el eciona (ver matriz) |
+| G6 SOAR | `svc-soar` (prevista) | Sondeo automático de `GET /alerts` | ❌ 401 en cada sondeo: lee un token fijo de `SIEM_TOKEN`, que el Compose no define, y no hace login con `svc-soar`. La cuenta sí funciona (ver matriz) |
 | G4 Escáner | `svc-escaner` (prevista) | Revisión de código (sin escaneo en curso) | ❌ `jobs.py` envía `POST /events` sin `Authorization` y el Compose no le pasa variables de Identidad: sus envíos recibirán 401. La cuenta sí funciona (ver matriz) |
 | G8 Pentesting | `svc-pentesting` | Publicación al SIEM opcional, no conectada | No aplica. La cuenta funciona (ver matriz) |
 
@@ -91,6 +92,8 @@ Ejecutado con `scripts/test-auth.py` contra Identidad y SIEM reales.
 | B2 | El Escáner publica sin autenticación | G4 | Embajador de G4 | Login con `svc-escaner`, enviar `Authorization: Bearer` y tratar 401/503 según `identity-auth.md`; añadir `IDENTIDAD_URL` y su contraseña al Compose común |
 | B3 | El Compose común asigna al IDS la cuenta `servicio`, que no tiene permisos en el SIEM | G7 / G2 | Responsable de release | Fusionar la PR #132 (`svc-ids`) |
 | B4 | La autenticación del SIEM (SEM-133, SEM-134, SEM-142) no está en `main` | G5 | Embajador de G5 | Fusionar la rama candidata antes del Integration Day (01/12| B4 | La autenticación del SIEM (SEM-133, SEM-134, SEM-142) no está en `main` | G5 | Embajador de G5 | Fusionar la rama istrarlos en el ROAM.
+
+Los bloqueos B1 a B3 se escalan al Scrum de Scrums por el embajador de G5 (nivel 2 del protocolo de escalado) para registrarlos en el ROAM.
 
 **Pendiente, fuera del alcance de esta tarea:** el SIEM todavía usa `SIEM_DB_PASSWORD` del entorno y no lee `siem_db_password` de Identidad con `svc-siem`.
 
