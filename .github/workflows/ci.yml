@@ -186,7 +186,6 @@ jobs:
             tests/mock-soar.test.js \
             tests/mock-scanner.test.js \
             tests/contrato-proveedores.test.js
-            
 
   contract-tests-identidad:
     name: contract-tests-identidad
@@ -196,7 +195,7 @@ jobs:
 
       - name: Generate throwaway secrets
         run: |
-          for pair in "JWT_SECRET_KEY=$(openssl rand -hex 32)" "AES_KEY=$(openssl rand -base64 32)" "SIEM_DB_PASSWORD=$(openssl rand -hex 16)"; do
+          for pair in "JWT_SECRET_KEY=$(openssl rand -hex 32)" "AES_KEY=$(openssl rand -base64 32)" "SIEM_DB_PASSWORD=$(openssl rand -hex 16)" "PENTEST_DB_PASSWORD=$(openssl rand -hex 16)"; do
             echo "::add-mask::${pair#*=}"
             echo "${pair}" >> "$GITHUB_ENV"
           done
@@ -220,4 +219,4 @@ jobs:
 
       - name: Stop services
         if: always()
-        run: docker compose down -v            
+        run: docker compose down -v
