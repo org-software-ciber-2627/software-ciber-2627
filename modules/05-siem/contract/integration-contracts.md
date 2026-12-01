@@ -14,25 +14,25 @@ Revisión inicial: 19/11/2026. La referencia de `main` es `5deed65fd77fad738fb94
 | Pentesting | [`equipo-08-pentesting/LV8-29-interfaz-interactiva`, `055ecbd`][pentesting-branch] | Generador y exportación de eventos disponibles en esa rama. La aplicación completa no forma parte de la base `main` revisada. |
 | Requisitos de despliegue SIEM | [SEM-128, commit `0eec80c`][compose-guide] | Guía publicada en la rama SEM-118. Especifica una propuesta de integración, no un cambio ya incorporado al Compose raíz. |
 
-Última actualización: 27/11/2026. El contraste de SEM-124 incorpora las referencias del publicador de G8, la publicación de Identidad `1.4.0` y la tarea de G7 para el esquema compartido. La tabla de arriba conserva las referencias de partida.
+Última actualización del inventario el 01/12/2026. La tabla anterior conserva las referencias de partida. Las interfaces vigentes y los resultados de la rama común se documentan a continuación con el SHA de cada ensayo.
 
 Una fusión en una rama de equipo no equivale a una incorporación a `main`. La compatibilidad de una muestra con el esquema tampoco demuestra publicación HTTP, persistencia, aceptación semántica o funcionamiento de consumidores reales.
 
 ## Interfaces vigentes del SIEM
 
-Fuente de referencia: [OpenAPI](openapi.json). Acceso interno: `http://siem:80`; acceso local del Compose revisado: `http://localhost:8005`.
+La tabla sigue [OpenAPI 0.5.0][siem-contract-tested], efectivo desde el 26/11/2026. `GET /health` es la única ruta pública. Las demás requieren Bearer de Identidad y aplican la [matriz de permisos por rol, cuenta y origen](roles-permissions.md).
 
 | Método y ruta | Uso | Respuesta y errores publicados |
 | --- | --- | --- |
-| `GET /health` | Compose, CI y consulta de salud | 200 con `status` y `module`. La implementación revisada no comprueba PostgreSQL. |
-| `POST /events` | Recepción de un evento de G2, G3, G4 o G8 | 200 tras almacenar o reconocer un reenvío idéntico; 400 inválido; 409 conflicto; 413 tamaño; 415 contenido; 503 almacenamiento; 507 almacén de alertas lleno. |
-| `GET /events` | Histórico persistido | 200 con `events`, `next_offset`, `next`; 400 consulta inválida; 503 almacenamiento o timeout; 500 error inesperado. |
-| `GET /alerts` | Consumo de alertas por SOAR y Dashboard | 200 con `{"alerts": [...]}`, también vacío; 503/500 ante fallo de consulta. |
-| `GET /alerts/{id}` | Detalle por `alert_id` | 200 con la alerta; 404 `ALERT_NOT_FOUND`; 503/500 ante fallo de consulta. |
+| `GET /health` | Ruta pública de salud | 200 con `status` y `module`. La implementación revisada no comprueba PostgreSQL. |
+| `POST /events` | Recepción de G2, G3, G4 o G8 con su cuenta y `source` propios | 200 tras almacenar o reconocer un reenvío idéntico, 400 evento inválido, 401 sin identidad válida, 403 `FORBIDDEN` o `SOURCE_MISMATCH`, 409 conflicto de ID, 413 tamaño, 415 tipo de contenido, 503 almacenamiento o `IDENTITY_UNAVAILABLE` y 507 `STORAGE_FULL`. |
+| `GET /events` | Histórico persistido para `analista` y `admin` | 200 con `events`, `next_offset` y `next`, 400 consulta inválida, 401 sin identidad válida, 403 `FORBIDDEN`, 503 almacenamiento, tiempo de espera o `IDENTITY_UNAVAILABLE` y 500 error inesperado. |
+| `GET /alerts` | Listado para `svc-soar`, `analista` y `admin` | 200 con `{"alerts": [...]}` (lista vacía si no hay alertas), 401 sin identidad válida, 403 `FORBIDDEN`, 503 almacenamiento o `IDENTITY_UNAVAILABLE` y 500 error inesperado. |
+| `GET /alerts/{id}` | Detalle para `svc-soar`, `analista` y `admin` | 200 con la alerta, 401 sin identidad válida, 403 `FORBIDDEN`, 404 `ALERT_NOT_FOUND`, 503 almacenamiento o `IDENTITY_UNAVAILABLE` y 500 error inesperado. |
 
 Los errores gestionados del SIEM utilizan `error.code` y `error.message`. Un fallo de consulta no se representa como una lista vacía. Los errores de G1 mantienen el formato propio de su API; no se presupone que coincida con el del SIEM.
 
-La tabla corresponde a OpenAPI `0.3.0-sprint2`. La autenticación ratificada con G1 se implementa en la [PR #100][siem-auth-pr], en borrador al 24/11. La autorización por cuenta y origen se coordina en SEM-35.
+Si Identidad no puede validar el token, el SIEM devuelve `503 IDENTITY_UNAVAILABLE` sin autorizar la operación. Un `403 SOURCE_MISMATCH` impide guardar el evento y devuelve `Cache-Control: no-store`, comprobado en [SEM-127][resultados-sem127].
 
 ## Formato y comportamiento comunes
 
@@ -71,13 +71,13 @@ Los ejemplos enlazados son datos de laboratorio o referencias de código. No acr
 
 | Equipo | Interfaz y datos | Referencia o ejemplo | Estado de la revisión |
 | --- | --- | --- | --- |
-| G1 · Identidad | El SIEM valida el token del llamante mediante `GET /auth/validate`. Las cuentas por módulo tienen rol `servicio`. | [Contrato ratificado con G1][identity-auth-24], [PR #100][siem-auth-pr] y [fusión de Identidad 1.4.0][identity-merge-26]. | Las cuentas de servicio de Identidad están en `main`. La #134 pasa sus variables a Identidad y la #132 aporta el mapeo del publicador IDS. La autorización se probó en local en SEM-131. |
-| G2 · IDS | `POST /events`, `source: ids`; P004 `brute_force`, P005 `endpoint_scan`. | [Ejemplo P004 del SIEM](../src/test/resources/ids/p004.json), [ejemplo P005 de G2 adaptado a datos de prueba](examples/grupo_2_ids_p005.json) y [publicador HTTP][ids-publisher-124]. | El envío autenticado de la [PR #104][ids-auth-pr] está en `main`. Ingesta, histórico y reenvíos de P004/P005 verificados en el ensayo local del 28/11. Queda comprobar el Compose común. |
-| G3 · Honeypot | `POST /events`, `source: honeypot`; `intento_login`, `fuerza_bruta`, `credenciales_por_defecto`, `escaneo` y `peticiones_rechazadas`. | [Revisión de integración `1461e51`][honeypot-integration-27], [mapper][honeypot-mapper-24] y [resumen con info](examples/grupo_3_honeypot_rechazos_info.json). | La entrega [#122][honeypot-main-28] está en `main`. Incluye el envío con `svc-honeypot` y el resumen con `info`. Pendiente de prueba en el Compose común. |
-| G4 · Escáner | `POST /events`, `source: scanner`, `details.target`; `port_open`, `service_detected`, `cve_detected`, `vulnerability_detected`. | [Contrato](scanner-events.md), [ejemplo de vulnerabilidad](examples/grupo_4_scanner.json), [ejemplo informativo](examples/grupo_4_scanner_info.json) y [PR #124][scanner-pr-124]. | La PR #124 está abierta y su publicador usa Bearer de `svc-escaner`. Pendiente de prueba en el Compose común. |
-| G6 · SOAR | Inicia sesión en Identidad con `svc-soar` y consulta solo `GET /alerts` con Bearer. Normaliza el contenedor `alerts`, crea incidentes y calcula prioridad. | [PR #120][soar-auth-pr-26], [consumidor][soar-app], [validador][soar-validator] y [prioridad][soar-priority]. | Ante un `401` del listado renueva el token y reintenta una vez. Un `401` persistente o un `503` se registra como error. Pendiente verificar con Identidad y SIEM reales. |
-| G7 · Dashboard | `GET /alerts` y detalle mediante proxy; muestra eventos convertidos en alertas. Consume también incidentes de G6. | [Cliente SIEM][dashboard-siem], [contrato G7][dashboard-contract], [cliente SOAR][dashboard-soar-24]. | En `main`, el Dashboard consulta las APIs de alertas e incidentes. Falta la prueba conjunta. El histórico puede contener eventos sin alerta. |
-| G8 · Pentesting | `POST /events` con Bearer de `svc-pentesting`, `source: pentesting`, `event_type: vulnerability_detected` y URL en `details.target`. | [Publicador en c3b8826][pentesting-client], [ejemplo de G8][pentesting-example] y [muestra para el CI][pentesting-ci-example]. | El publicador está en `equipo-08-pentesting/LV8-29-interfaz-interactiva`. El envío está desactivado por defecto. Falta aprovisionar la cuenta en el entorno, habilitar el envío y comprobar la recepción y el histórico. |
+| G1 · Identidad | El SIEM valida el token del llamante mediante `GET /auth/validate`. Las cuentas por módulo tienen rol `servicio`. | [Contrato de identidad](identity-auth.md), [matriz de permisos](roles-permissions.md) y [fusión de Identidad 1.4.0][identity-merge-26]. | El mapeo de cuentas, la autenticación y los permisos por rol, cuenta y origen se verificaron con Identidad real en [SEM-127][resultados-sem127] y [SEM-135][resultados-sem135]. |
+| G2 · IDS | `POST /events` con `svc-ids`, `source: ids`; P004 `brute_force`, P005 `endpoint_scan`. | [Ejemplo P004 del SIEM](../src/test/resources/ids/p004.json), [ejemplo P005](examples/grupo_2_ids_p005.json) y [publicador HTTP][ids-publisher-124]. | G5 verificó la publicación autenticada, el histórico y los reenvíos de P004/P005 sobre [2708bef][integration-day-sha]. [SCRUM-56][sos-ids-validation]. |
+| G3 · Honeypot | `POST /events` con `svc-honeypot`, `source: honeypot`; `intento_login`, `fuerza_bruta`, `credenciales_por_defecto`, `escaneo` y `peticiones_rechazadas`. | [Entrega #122][honeypot-main-28], [mapper][honeypot-mapper-24] y [resumen con info](examples/grupo_3_honeypot_rechazos_info.json). | SEM-127 recuperó el resumen `info` enviado por el publicador en el histórico y verificó que el evento no generó alerta. |
+| G4 · Escáner | `POST /events` con `svc-escaner`, `source: scanner`, `details.target`; `port_open`, `service_detected`, `cve_detected`, `vulnerability_detected`. | [Contrato](scanner-events.md), [ejemplo de hallazgo](examples/grupo_4_scanner.json), [ejemplo informativo](examples/grupo_4_scanner_info.json) y [PR #124][scanner-pr-124]. | En SEM-127, el publicador obtuvo 200 con el ID de cada evento. El inventario `info` quedó en el histórico y el hallazgo `medium` generó una alerta. |
+| G6 · SOAR | Inicia sesión con `svc-soar` y consume `GET /alerts` con Bearer. Crea incidentes y calcula la prioridad. | [PR #120][soar-auth-pr-26], [matriz de permisos](roles-permissions.md) y [prioridad][soar-priority]. | El sondeo autenticado y el incidente P004 de prioridad `high` se verificaron en SEM-127 y en el [ensayo previo de la integración][ensayo-sem155]. |
+| G7 · Dashboard | `GET /events` paginado con sesión de analista. Listado y detalle de alertas e incidentes mediante el proxy. | [Contrato del histórico](history-events.md), [matriz de permisos](roles-permissions.md) y [alcance acordado][alcance-sem116]. | SEM-127 verificó el login, dos páginas del histórico, el detalle de la alerta y la consulta del incidente. Los filtros del histórico se siguen en SEM-28. |
+| G8 · Pentesting | `POST /events` con Bearer de `svc-pentesting`, `source: pentesting`, `event_type: vulnerability_detected` y URL en `details.target`. | [Publicador][pentesting-client], [ejemplo de G8][pentesting-example] y [muestra para el CI][pentesting-ci-example]. | En SEM-127 el cliente obtuvo `ENVIADO` y se recuperó el hallazgo íntegro en el histórico. |
 
 ### Muestras que requieren precisión
 
@@ -92,23 +92,23 @@ Cada fila distingue el estado observado en la versión revisada de las comprobac
 
 | ID y tipo | Evidencia y efecto | Grupo responsable y siguiente paso |
 | --- | --- | --- |
-| C01 · Severidad de inventario | El [parser][scanner-parser] y las [pruebas][scanner-tests] de la base del 19/11 usaban `low` para `port_open` y `service_detected`. G4 confirma que ambos tipos son exclusivamente `info` en la [PR #95][scanner-pr-95]. Las severidades `low`, `medium`, `high` y `critical` quedan reservadas a los hallazgos del Escáner. | Corregido en el código de la PR. G4/G5: verificar la revisión integrada y que el inventario queda en el histórico sin generar alerta. |
-| C02 · Confirmación de entrega | El [publicador de la base del 19/11][scanner-jobs] no comprobaba el acuse. G4 confirma el cambio en el [publicador de la PR #95][scanner-pr-95-jobs]: HTTP `200`, `status: success` y coincidencia exacta de `event_id`. Los rechazos y los errores de red se registran en `siem_delivery` sin detener el escaneo. | Corregido en el código de la PR. G4/G5: enlazar la evidencia del ensayo comunicado y comprobar el acuse, la persistencia y un fallo de entrega en la versión integrada. |
-| C03 · Publicación de G2 | La [PR #104][ids-auth-pr] incorporó el publicador autenticado a `main`. La [PR #132][identity-compose-ids] conecta la credencial de `svc-ids` en Identidad y en el IDS. | G1/G7: acordar la revisión de Compose con ese mapeo. G2/G5: repetir la prueba local de SEM-131 en el entorno común. |
-| C04 · Cierre y reenvío de P004/P005 | G2 confirma que publica las detecciones cerradas. En el [publicador corregido en `582dde5`][ids-publisher-124], un HTTP `409` se registra como rechazo definitivo y el evento sale de la cola automática. Ante fallos temporales como `503` o un timeout, el publicador conserva el ID, la fecha y el contenido. Un `200` con el mismo `event_id` elimina el pendiente. | Corregido en la rama de G2. SEM-127 comprobará el cierre entre lotes, el rechazo definitivo y la recuperación tras un fallo temporal con el SIEM real. |
-| C05 · Configuración y versión G3 | La [revisión de integración `1461e51`][honeypot-integration-27] incluye HP-125 y HP-89 ([PR #127][honeypot-pr-127]). Su [Compose][honeypot-compose-27] conserva `honeypot-siem`, añade `honeypot-identidad` y define `start_period: 120s` para el Honeypot. | G1/G7: inyectar `SERVICE_PASSWORD_HONEYPOT` en Identidad y conservar su conexión a `honeypot-identidad`. G3/G7: pasar la misma credencial al Honeypot. G3/G5: esperar a que el servicio esté sano y comprobar el envío autenticado, el acuse y el histórico en SEM-127. |
+| C01 · Severidad de inventario | El [parser][scanner-parser] y las [pruebas][scanner-tests] de la base del 19/11 usaban `low` para `port_open` y `service_detected`. G4 confirma que ambos tipos son exclusivamente `info` en la [PR #95][scanner-pr-95]. Las severidades `low`, `medium`, `high` y `critical` quedan reservadas a los hallazgos del Escáner. | [SEM-127][resultados-sem127] verificó que el inventario llega al histórico sin generar alerta. |
+| C02 · Confirmación de entrega | El [publicador de la base del 19/11][scanner-jobs] no comprobaba el acuse. El [publicador de la PR #95][scanner-pr-95-jobs] verifica HTTP `200`, `status: success` y el mismo `event_id`. Los rechazos y los errores de red se registran en `siem_delivery` sin detener el escaneo. | [SEM-127][resultados-sem127] verificó el acuse y el histórico de ambos eventos. G4/G5 pueden comprobar la recuperación tras un error de red en una prueba específica. |
+| C03 · Publicación de G2 | La [PR #104][ids-auth-pr] incorporó el publicador autenticado a `main`. La [PR #132][identity-compose-ids] conecta la credencial de `svc-ids` en Identidad y en el IDS. | Mapeo y publicación autenticada comprobados con el Compose de integración en SEM-127 y SEM-135. |
+| C04 · Evaluación y reenvío de P004/P005 | El 01/12 G2 confirmó que el IDS evalúa cada lote de forma independiente y publica al alcanzar el umbral dentro del lote. La acumulación entre ciclos y el cierre diferido quedan como mejora de G2. El [publicador en `582dde5`][ids-publisher-124] retira un evento de la cola ante `409` definitivo o ante `200` con el mismo ID. Ante `503` o un timeout conserva ID, fecha y contenido. | G5 verificó la ingesta autenticada, el histórico, los reenvíos idénticos sin duplicados y `409 EVENT_ID_CONFLICT` ante contenido distinto sobre [2708bef][integration-day-sha]. [SCRUM-56][sos-ids-validation]. |
+| C05 · Configuración y versión G3 | La [revisión `1461e51`][honeypot-integration-27] incluye HP-125 y HP-89 ([PR #127][honeypot-pr-127]). Su [Compose][honeypot-compose-27] conserva `honeypot-siem`, añade `honeypot-identidad` y define `start_period: 120s`. | SEM-127 verificó que el Honeypot arranca y que su cliente con `svc-honeypot` obtiene `200` y deja el evento en el histórico. |
 | C06 · Documentación de respuestas | [Contrato G3][honeypot-contract] menciona 201/422. La [evidencia histórica SIEM](../docs/hu5-integracion-honeypot.md) cita `EVENT_CONFLICT`. El contrato vigente usa 200/400 y `EVENT_ID_CONFLICT`. | G3/G5: actualizar documentos actuales y mantener identificadas las evidencias históricas. Acordar recuperación de 503/507 y reenvíos sin cambiar contenido. |
-| C07 · Catálogo y severidades G3 | G3 ratificó su mapa de severidades. El [publicador en `1461e51`][honeypot-summary-27] emite `peticiones_rechazadas` con `info`. | G3/G5: verificar en SEM-127 que el resumen aparece en el histórico y queda fuera de las alertas. |
+| C07 · Catálogo y severidades G3 | G3 ratificó su mapa de severidades. El [publicador en `1461e51`][honeypot-summary-27] emite `peticiones_rechazadas` con `info`. | SEM-127 comprobó el resumen `info` en el histórico sin alerta. |
 | C08 · Catálogo de origen de G6 | El [validador de la revisión de referencia][soar-validator-24] admitía `ids`, `honeypot` y `scanner`. El [validador en la rama de integración de G6][soar-validator] admite también `pentesting`. G6 ratifica el tratamiento de los hallazgos de G8 con `event_type: vulnerability_detected`. | G5/G6/G8: verificar el recorrido adicional con servicios reales si se incorpora al ensayo. El caso principal sigue el P004 del IDS. |
-| C09 · Recorrido real de consumidores | El [Compose revisado][compose-24] fija un sondeo SOAR predeterminado de 30 s y el [Dashboard][dashboard-soar-24] consulta el API de incidentes. La [PR #120][soar-auth-pr-26] incorpora el Bearer al sondeo de alertas de SOAR. | G6/G7: verificar login, `GET /alerts` autenticado, incidentes y visualización en Dashboard con el Compose común. G5 coordina la trazabilidad en SEM-119. |
-| C10 · Publicación e identidad G8 | [c3b8826][pentesting-revision] incluye el [publicador HTTP][pentesting-client], el login con Identidad y la muestra del CI. El [mapper][pentesting-mapper] genera IDs deterministas y usa la fecha fija del análisis cuando el hallazgo carece de timestamp. | G7 mapea `SERVICE_PASSWORD_PENTESTING` a `SIEM_AUTH_PASSWORD` en el contenedor de G8. G8 configura `SIEM_AUTH_USER=svc-pentesting` y habilita `SIEM_ENABLED` para el ensayo. G5/G8 comprueban el envío autenticado, la estabilidad del reenvío y el histórico en SEM-127. |
-| C11 · Identidad y permisos | [SEM-132][identity-auth-24] documenta las cuentas por módulo y SEM-35 define los permisos por cuenta y operación. El cliente SOAR usa el permiso de listado con `svc-soar`. | G1/G7: coordinar Identidad `1.4.0` y el aprovisionamiento de `svc-soar` antes de activar el SIEM autenticado en el Compose común. La misma credencial se inyecta como `SERVICE_PASSWORD_SOAR` en Identidad y como `SOAR_SERVICE_PASSWORD` en SOAR. `AUTH_URL` o `IDENTITY_URL` apunta a G1. |
-| C12 · Persistencia común | La [PR #96][siem-compose-main-124] incorporó PostgreSQL y el perfil `persistence` al Compose común. | G1/G5/G7, SEM-118: verificar el suministro del secreto en el arranque común y validar la ingesta con un productor real. |
+| C09 · Recorrido real de consumidores | SOAR usa `svc-soar` para consultar alertas. Dashboard usa el token de sesión al consultar el histórico y detalle de alertas del SIEM y los incidentes de SOAR. | SEM-127 verificó el sondeo, la prioridad y las consultas mediante el proxy. [SEM-155][ensayo-sem155] recoge el ensayo previo del recorrido compartido. |
+| C10 · Publicación e identidad G8 | [c3b8826][pentesting-revision] incorpora el [publicador HTTP][pentesting-client], el login con Identidad y la muestra del CI. El [mapper][pentesting-mapper] genera IDs deterministas y usa la fecha del análisis cuando el hallazgo carece de timestamp. | SEM-127 verificó el envío con `svc-pentesting` y la recuperación en histórico. La estabilidad del reenvío de G8 se sigue por separado. |
+| C11 · Identidad y permisos | [SEM-132][identity-auth-24] documenta las cuentas por módulo y la [matriz de permisos](roles-permissions.md) define roles, cuentas y operaciones. | SEM-127 y SEM-135 verificaron las cuentas reales, sus permisos y el consumo de alertas con `svc-soar`. Los fallos de Identidad y su regresión se siguen en SEM-136. |
+| C12 · Persistencia común | La [PR #96][siem-compose-main-124] incorporó PostgreSQL y el perfil `persistence` al Compose común. | SEM-127 verificó el arranque y el histórico con PostgreSQL. Queda el seguimiento de la lectura de `siem_db_password` desde Identidad y el ensayo separado de persistencia de alertas en SEM-149. |
 | C13 · Documentación de consumidores | [Contrato G7][dashboard-contract] cita SIEM `0.2.0-sprint1-review`, omite `pentesting` y conserva descripciones anteriores de G4/G6. | G7 con proveedores: contrastar contra contratos vigentes y actualizar versiones y ejemplos. No deducir incompatibilidad de código solo por un README antiguo. |
-| C14 · Filtros previstos | [SEM-28][jira-28] prevé fuente, severidad e intervalo temporal. El histórico actual solo acepta `limit` y `offset`; parámetros desconocidos producen 400. | G5/G7, SEM-125/SEM-116: acordar nombres, tipos, límites, extremos temporales y conservación en `next` antes del 26/11; implementar después en SEM-28. |
-| C15 · Severidad, prioridad y correlación | El SIEM conserva `severity` y [SOAR calcula `priority`][soar-priority]. G6 confirmó `high` → `high` para el caso de referencia. Para un hallazgo G8 `vulnerability_detected`, SOAR crea un incidente sin playbook y con prioridad según su severidad. | G5/G6: verificar la trazabilidad del P004 en [SEM-119][jira-119]. La muestra reproducible del caso principal se sigue en SEM-153. |
+| C14 · Filtros del histórico | OpenAPI 0.5.0 admite `limit` y `offset`. La consulta con parámetros desconocidos devuelve 400. El 01/12 G7 confirmó el comportamiento de los cuatro filtros opcionales `source`, `severity`, `from` y `to`. | [SEM-28][jira-28] registra el acuerdo. La incorporación de los filtros al OpenAPI corresponde a SEM-150. [Alcance del Integration Day][alcance-sem116]. |
+| C15 · Severidad, prioridad y correlación | P004 es una detección del IDS con `source: ids`, `event_type: brute_force` y `details.rule_id: P004`. El SIEM conserva su `severity` y [SOAR calcula `priority`][soar-priority]. El caso de referencia es `high` → `high`. Los hallazgos directos de G8 se verifican en el histórico como caso adicional. | SEM-127 y el [ensayo previo de la integración][ensayo-sem155] registraron la cadena `event_id` → `alert_id` → `incident_id`. [SEM-119][jira-119] mantiene el seguimiento del escenario. |
 | C16 · Esquema común | La [PR #130][schema-pr-130] (DASHG7-166) sustituyó el esquema provisional en main. En la candidata, [shared/event-schema.json][shared-schema] coincide con el esquema del módulo SIEM. | En [SEM-140][jira-140] se registrarán el SHA del esquema y la ejecución del CI compartido con ejemplos válidos e inválidos. |
-| C17 · Credencial del Escáner | En la [PR #124][scanner-pr-124], el Compose del Escáner usa `SIEM_SVC_USER=svc-escaner` por defecto y lee `SIEM_SVC_PASSWORD`. Identidad `1.4.0` aprovisiona esa cuenta con `SERVICE_PASSWORD_ESCANER`. | G1/G7: pasar `SERVICE_PASSWORD_ESCANER` a Identidad. G4/G7: pasar el mismo valor al Escáner como `SIEM_SVC_PASSWORD`. G4/G5: comprobar login y envío en SEM-127. |
+| C17 · Credencial del Escáner | El Compose de integración pasa `SERVICE_PASSWORD_ESCANER` a Identidad y la usa también como `SIEM_SVC_PASSWORD` del Escáner. El usuario predeterminado es `svc-escaner`. | Login y publicación verificados en SEM-127 y SEM-135. |
 
 ## Identidad: referencia a la subtarea especializada
 
@@ -120,34 +120,34 @@ G1 y G5 documentaron que el SIEM leerá `siem_db_password` con `svc-siem`. SEM-1
 
 ### Referencia congelada del SIEM
 
-El 26/11/2026 se ratificó [OpenAPI 0.5.0][siem-frozen-26] en la revisión `a8aa4a465ec0f7f3304aa0eafa1054e812679294` de la PR #118, que incluye la autenticación de la #100. El formato de eventos y alertas se mantiene. Las operaciones protegidas requieren Bearer y aplican la matriz de permisos por rol, cuenta y origen. `POST /events` conserva `507 STORAGE_FULL`: el evento se guarda y la alerta puede quedar pendiente por capacidad.
+La fecha efectiva de [OpenAPI 0.5.0][siem-frozen-26] es el **26/11/2026**, según [SEM-126][jira-126]. El [OpenAPI en `b8959ef`][siem-contract-tested] reproduce el congelado y es la referencia de ejecución de SEM-127 y SEM-135. En esa revisión, `403 SOURCE_MISMATCH` devuelve `Cache-Control: no-store`. El formato de los eventos y alertas se mantiene. `POST /events` conserva `507 STORAGE_FULL`: el evento se guarda y la alerta puede quedar pendiente por capacidad.
 
-La fecha efectiva del contrato corresponde al acuerdo del 26/11. La activación en el Compose común depende de la disponibilidad de Identidad `1.4.0`, las cuentas de servicio y sus mapeos. La candidata se verifica en SEM-131. La persistencia de alertas se ensaya en una rama independiente. [SEM-126][jira-126] recoge el acuerdo y las referencias.
+La autenticación y los permisos se verificaron con Identidad y las cuentas reales en el Compose de integración. [SEM-135][resultados-sem135] recoge los resultados y la resolución de los bloqueos del primer ensayo. La persistencia de alertas se prueba por separado en SEM-149.
 
-## Decisiones que requieren confirmación
+## Estado de las decisiones de integración
 
 | Decisión | Capacidad actual y propuesta pendiente | Equipos y referencia |
 | --- | --- | --- |
-| Inventario del escáner | G4 confirma `info` para todo el inventario descrito. PR #95 fusionada. Falta verificar la ingesta en el Compose común. | G4/G5; C01 y SEM-127. |
-| Cierre de detecciones | G2 confirma el envío de P004/P005 finalizados y el reenvío del evento original. La corrección publicada en su rama separa los rechazos definitivos de los fallos temporales. | G2/G5; C04. Verificación entre servicios en SEM-127. |
-| Catálogo G3 | La revisión de integración aplica el catálogo confirmado y el resumen con `info`. Falta comprobarlo entre servicios. | G3/G5; C07 y SEM-127. |
-| Autenticación y permisos | Autenticación ratificada. Pendientes activación, permisos por cuenta y prueba entre servicios. | G1/G5 y clientes; SEM-132, SEM-141 y SEM-125. |
-| Filtros | Mantener compatible la consulta sin filtros; cerrar semántica y ejemplos antes de implementar. | G5/G7; SEM-28 y SEM-125. |
-| Prioridad y escenario | G6 confirma el tratamiento de los hallazgos G8 sin automatización. Queda verificar el recorrido principal con el P004 de G2. | G5/G6/G8/SoS; C08, C15 y SEM-119. |
+| Inventario del escáner | G4 confirma `info` para el inventario. SEM-127 verificó su presencia en el histórico sin alerta. | G4/G5; C01 y SEM-127. |
+| Evaluación de detecciones y reenvío | El IDS publica P004/P005 al alcanzar el umbral en un lote. Reutiliza el evento original en fallos temporales y separa los rechazos definitivos. | G2/G5; C04 y [SCRUM-56][sos-ids-validation]. |
+| Catálogo G3 | El resumen con `info` quedó en el histórico sin alerta durante el ensayo con servicios reales. | G3/G5; C07 y SEM-127. |
+| Autenticación y permisos | Verificados con el Compose de integración en SEM-127 y SEM-135. Se aplica la [matriz de roles y permisos](roles-permissions.md). | G1/G5 y clientes; [SEM-127][resultados-sem127] y [SEM-135][resultados-sem135]. |
+| Filtros | G7 confirmó el histórico paginado para el Integration Day y ratificó el comportamiento de los filtros el 01/12. | G5/G7; [SEM-28][jira-28] recoge el acuerdo y su implementación. |
+| Prioridad y escenario | El recorrido de P004 del IDS se verificó con severidad `high` en SIEM y prioridad `high` en SOAR. | G5/G6; C15, SEM-127 y [ensayo previo][ensayo-sem155]. |
 | Secretos y despliegue | PostgreSQL incorporado al Compose. Verificar el suministro del secreto en el arranque común. | G1/G5/G7; SEM-118. |
 
 Las confirmaciones deben registrar versión, equipos afectados y fecha efectiva. Este inventario distingue lo implementado de lo propuesto; no convierte un pendiente en acuerdo ni modifica estados de Jira.
 
 ### SEM-124 · Contraste con productores
 
-Contraste inicial del 23/11/2026, actualizado con las confirmaciones de G3 y G8 del 24/11. Para la revisión inicial se consultó [`main` en `23b1a19`][sem124-main] y se fijaron las referencias de las ramas de cada productor. Las evidencias de esta tabla son ejemplos y código revisados de forma estática. Las pruebas entre servicios quedan para SEM-127.
+El contraste inicial del 23/11/2026 partió de [`main` en `23b1a19`][sem124-main] y de las ramas de cada productor. La última columna identifica lo verificado posteriormente con servicios reales.
 
-| Productor | Ejemplos, código y acuerdos revisados | Verificación o confirmación pendiente |
+| Productor | Ejemplos, código y acuerdos revisados | Verificación posterior |
 | --- | --- | --- |
-| G2 · IDS | G2 confirmó el envío de P004/P005 al cerrar la detección y el reenvío con el mismo ID, fecha y contenido. Disponemos del [ejemplo P004](../src/test/resources/ids/p004.json) y de la [muestra P005 de G2](examples/grupo_2_ids_p005.json), con datos de prueba. El [publicador en `582dde5`][ids-publisher-124] comprueba el acuse y aplica la política de reintentos de C04. La [suite de G2][ids-ci-124] superó 34 pruebas en esa revisión. | Comprobar la revisión integrada en SEM-127: persistencia, acuse con el mismo ID, reenvío sin duplicados y retirada de la cola ante un `409`. |
-| G3 · Honeypot | El mapper aplica las cuatro severidades indicadas para los otros tipos. El [publicador en `1461e51`][honeypot-summary-27] emite `peticiones_rechazadas` con `info`, como en el [JSON de ejemplo](examples/grupo_3_honeypot_rechazos_info.json). | Comprobar el envío autenticado, el acuse y la presencia en el histórico sin alerta. |
-| G4 · Escáner | La [PR #95][scanner-pr-95] incorporó la clasificación del inventario y la comprobación del acuse. La [PR #124][scanner-pr-124], abierta en `2077e1a`, añade el Bearer al envío. El [job de pruebas del Escáner][scanner-ci-27] pasó en el fork de G4. | SEM-127 comprobará el envío autenticado en el Compose común, el acuse con el mismo ID y la consulta en histórico. Los eventos de inventario con `info` deben quedar fuera de las alertas. |
-| G8 · Pentesting | G8 entregó el publicador autenticado en [c3b8826][pentesting-revision], el [JSON de referencia][pentesting-example] y la [copia para `event-schema`][pentesting-ci-example]. | Verificar el envío habilitado con `svc-pentesting` en SEM-127. La evidencia acordada para los hallazgos directos de G8 en el 01/12 es la recepción y consulta en el histórico del SIEM. |
+| G2 · IDS | G2 confirmó que P004/P005 se publican al alcanzar el umbral en el lote. El [publicador en `582dde5`][ids-publisher-124] comprueba el acuse y aplica la política de C04. | [SCRUM-56][sos-ids-validation] recoge la validación con servicios reales y el seguimiento de la mejora entre ciclos. |
+| G3 · Honeypot | El [publicador en `1461e51`][honeypot-summary-27] emite `peticiones_rechazadas` con `info`, como en el [ejemplo JSON](examples/grupo_3_honeypot_rechazos_info.json). | SEM-127 verificó el envío autenticado, el acuse y la presencia en histórico sin alerta. |
+| G4 · Escáner | La [PR #95][scanner-pr-95] incorporó la clasificación del inventario y la comprobación del acuse. La [PR #124][scanner-pr-124] añadió el Bearer al envío. | SEM-127 verificó los acuses, la recuperación del inventario `info` sin alerta y la creación de una alerta desde un hallazgo `medium`. |
+| G8 · Pentesting | G8 entregó el publicador autenticado en [c3b8826][pentesting-revision], el [JSON de referencia][pentesting-example] y la [copia para el CI][pentesting-ci-example]. | SEM-127 verificó el envío con `svc-pentesting` y la recuperación íntegra en el histórico, que es el criterio acordado para el 01/12. |
 
 #### G3 · Severidades confirmadas por el productor
 
@@ -170,23 +170,23 @@ La tabla es compatible con el contrato del SIEM. La [evaluación P004][siem-p004
 
 Las confirmaciones de productores se registran en SEM-124. [SEM-126][jira-126] contiene el registro de versiones del contrato.
 
-## Casos de verificación posteriores
+## Casos de verificación y evidencias
 
-Estos casos especifican comprobaciones necesarias; no se presentan como ejecutados en el despliegue común durante esta revisión.
+SEM-127 y SEM-135 registran pruebas realizadas el 30/11 sobre [`b8959ef`][ensayo-sem127-sha]. El ensayo previo del día 01/12 se registró sobre [`2708bef`][integration-day-sha]. Cada resultado corresponde al alcance y revisión de su evidencia.
 
-| Caso | Resultado esperado o decisión previa |
+| Caso | Resultado y referencia |
 | --- | --- |
-| Evento real válido de G2/G3/G4/G8 | Acuse 200 con el identificador enviado y evento completo recuperable del histórico. Requiere configuración y publicador reales. |
-| Reenvío idéntico / contenido cambiado | 200 y una fila / 409 `EVENT_ID_CONFLICT` con original conservado. |
-| Eventos `info` de G3/G4 | Resumen de rechazos e inventario visibles en el histórico sin alerta; los eventos no informativos siguen su flujo de alertas. |
-| Reenvío de G8 después de un 507 | El histórico conserva una sola fila. Con capacidad para alertas, el reenvío idéntico devuelve 200 y crea la alerta pendiente. |
-| P004/P005 | Conservar la detección finalizada y sus detalles, listas y nulos; no inventar una única IP de destino. |
-| Error de formato, contenido o tamaño | Respuesta publicada, sin inserción ni exposición de datos internos. |
-| Histórico y filtros | Paginación y errores actuales; futuros filtros solo contra versión acordada, conservados en `next`. |
-| Alertas a G6/G7 | Campos preservados, detalle coherente, tratamiento de `pentesting` y ausencia de mocks del recorrido. |
-| Identidad y permisos | Tokens reales válidos, ausentes, inválidos, expirados y revocados; permisos y fallos de G1 según el contrato definitivo. |
-| Reinicio y almacenamiento | Eventos conservados; comprobar alertas persistidas cuando SEM-121 esté integrada. |
-| Escenario común | Relación entre `source`/`event_id`, `alert_id` e `incident_id`, severidad y prioridad según el acuerdo del SoS. |
+| Evento válido de G2/G3/G4/G8 | Los cuatro publicadores enviaron eventos sintéticos autenticados. SEM-127 recuperó los cinco eventos completos del histórico. [SEM-127][resultados-sem127]. |
+| Reenvío idéntico y contenido cambiado | El P004 idéntico devolvió 200 y dejó una fila. Cambiar su contenido con el mismo ID devolvió `409 EVENT_ID_CONFLICT` y conservó el original. [SEM-127][resultados-sem127]. |
+| Eventos `info` de G3/G4 | Resumen de rechazos e inventario visibles en el histórico sin alerta. El hallazgo `medium` del Escáner generó una alerta. [SEM-127][resultados-sem127]. |
+| Reenvío de G8 después de un 507 | Pendiente de comprobación específica. Se conserva el comportamiento contractual de C10 y de `507 STORAGE_FULL`. |
+| P004/P005 | Se validó en [2708bef][integration-day-sha] el envío autenticado de ambos tipos y su consulta en el histórico. El reenvío idéntico mantiene un solo evento y un cambio de contenido con el mismo ID devuelve `409`. [SCRUM-56][sos-ids-validation]. |
+| Error de formato, contenido o tamaño | El verificador local cubre casos estáticos. SEM-127 verificó la ausencia del evento rechazado por origen incorrecto. |
+| Histórico y filtros | El proxy de Dashboard devolvió dos páginas distintas con `next` y `next_offset` coherentes. Los filtros se siguen en SEM-28. [SEM-127][resultados-sem127]. |
+| Alertas a G6/G7 | Se verificó el sondeo autenticado de SOAR y la consulta del detalle y del incidente desde Dashboard. [SEM-127][resultados-sem127] · [Ensayo previo][ensayo-sem155]. |
+| Identidad y permisos | SEM-135 registró 35 comprobaciones de identidad y permisos y 8 de tokens, todas correctas. Los casos de indisponibilidad de Identidad se siguen en SEM-136. [SEM-135][resultados-sem135]. |
+| Reinicio y almacenamiento | La persistencia de alertas tras reiniciar se probó por separado sobre `ce08218`. [SEM-149][persistencia-sem149]. |
+| Escenario común | Se verificó la trazabilidad del P004 de IDS por `event_id`, `alert_id` e `incident_id`, con severidad y prioridad `high`. [SEM-127][resultados-sem127] · [Ensayo previo][ensayo-sem155]. |
 
 Se reutilizan las evidencias de [histórico](../docs/history-events-tests.md), [almacenamiento](../docs/sem66-storage-tests.md), [escáner](../docs/scanner-integration.md), [Honeypot](../docs/hu5-integracion-honeypot.md), [P004](../docs/sem29-deteccion-intentos-fallidos.md) y [consulta de alertas](../docs/hu16-acceptance.md) como antecedentes identificados por su propia versión. Sus resultados no se trasladan automáticamente a la plataforma actual.
 
@@ -237,6 +237,7 @@ Los puntos abiertos no impiden disponer de un inventario completo, pero sí debe
 [compose-guide]: https://github.com/org-software-ciber-2627/software-ciber-2627/blob/0eec80c0c253568e09df622f96484daff7d13114/modules/05-siem/docs/common-compose-integration.md
 [shared-schema]: https://github.com/org-software-ciber-2627/software-ciber-2627/blob/main/shared/event-schema.json
 [jira-28]: https://moncholi.atlassian.net/browse/SEM-28
+[sos-ids-validation]: https://scrum-de-scrums.atlassian.net/browse/SCRUM-56
 [jira-119]: https://moncholi.atlassian.net/browse/SEM-119
 [jira-132]: https://moncholi.atlassian.net/browse/SEM-132
 [jira-141]: https://moncholi.atlassian.net/browse/SEM-141
@@ -279,3 +280,11 @@ Los puntos abiertos no impiden disponer de un inventario completo, pero sí debe
 [identity-compose-g7]: https://github.com/org-software-ciber-2627/software-ciber-2627/pull/134
 [identity-compose-ids]: https://github.com/org-software-ciber-2627/software-ciber-2627/pull/132
 [schema-pr-130]: https://github.com/org-software-ciber-2627/software-ciber-2627/pull/130
+[siem-contract-tested]: https://github.com/org-software-ciber-2627/software-ciber-2627/blob/b8959eff77d25fe62f35edb0ca70669c0de1ae42/modules/05-siem/contract/openapi.json
+[ensayo-sem127-sha]: https://github.com/org-software-ciber-2627/software-ciber-2627/commit/b8959eff77d25fe62f35edb0ca70669c0de1ae42
+[integration-day-sha]: https://github.com/org-software-ciber-2627/software-ciber-2627/commit/2708bef417a0a8b098142e9f41558531e1889dfe
+[alcance-sem116]: https://moncholi.atlassian.net/browse/SEM-116?focusedCommentId=10161
+[resultados-sem127]: https://moncholi.atlassian.net/browse/SEM-127?focusedCommentId=10152
+[resultados-sem135]: https://moncholi.atlassian.net/browse/SEM-135?focusedCommentId=10157
+[ensayo-sem155]: https://moncholi.atlassian.net/browse/SEM-155?focusedCommentId=10162
+[persistencia-sem149]: https://moncholi.atlassian.net/browse/SEM-149?focusedCommentId=10159
