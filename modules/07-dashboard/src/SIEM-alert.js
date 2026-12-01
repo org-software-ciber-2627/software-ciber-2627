@@ -215,7 +215,6 @@ async function cargar() {
       tabla.style.display = "none";
     }
   } catch (e) {
-    console.error("ERROR REAL AL CARGAR ALERTAS:", e);
     document.getElementById("tabla").style.display = "none";
     document.getElementById("error").textContent =
       e.message === "Sin permiso"
