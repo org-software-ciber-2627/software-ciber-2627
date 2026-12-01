@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "SIEM · Event ingestion and static alerts",
+    "title": "SIEM Ã‚Â· Event ingestion and static alerts",
     "version": "0.5.0",
     "description": "Persistent event ingestion, paginated event history and real alert queries. Every operation except GET /health requires a Bearer token issued by Identity (Module 1) and validated with GET /auth/validate on each request (SEM-133, contract identity-auth.md). Authorization per account and role follows contract/roles-permissions.md (SEM-141/SEM-142): an authenticated request without permission receives 403."
   },
@@ -25,7 +25,7 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "summary": "Salud del módulo",
+        "summary": "Salud del mÃƒÂ³dulo",
         "responses": {
           "200": {
             "description": "Service health response.",
@@ -411,7 +411,52 @@
               "default": 0
             },
             "example": 0
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Filter events by a single source. Optional and combinable with other filters using AND.",
+            "schema": {
+              "type": "string",
+              "enum": ["ids", "honeypot", "scanner", "pentesting"]
+            },
+            "example": "ids"
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "description": "Filter events by a single severity, including info events.",
+            "schema": {
+              "type": "string",
+              "enum": ["info", "low", "medium", "high", "critical"]
+            },
+            "example": "high"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Inclusive lower timestamp bound in UTC with Z suffix. Optional and independently applicable. Comparisons use occurred_at with PostgreSQL microsecond precision.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-01T10:00:00Z"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Exclusive upper timestamp bound in UTC with Z suffix. When both bounds are supplied, from must be earlier than to. No additional interval duration limit applies. Comparisons use occurred_at with PostgreSQL microsecond precision.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-01T12:00:00Z"
           }
+
         ],
         "responses": {
           "200": {

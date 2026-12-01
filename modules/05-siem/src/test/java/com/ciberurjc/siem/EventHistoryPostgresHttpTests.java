@@ -214,4 +214,43 @@ class EventHistoryPostgresHttpTests {
         }
         assertEquals(1, page("/events").get("events").size());
     }
+    @Test
+    void filtersHistoryAndPreservesFiltersInNext() throws Exception {
+
+        // Insertamos cuatro eventos de prueba
+        repository.save(event("a", "ids", "2026-12-01T10:00:00Z"));
+        repository.save(event("b", "ids", "2026-12-01T11:00:00Z"));
+        repository.save(event("c", "honeypot", "2026-12-01T11:00:00Z"));
+        repository.save(event("d", "ids", "2026-12-01T12:00:00Z"));
+
+        // Combinamos los cuatro filtros
+        String filters = "&source=ids&severity=low"
+                + "&from=2026-12-01T10:00:00Z"
+                + "&to=2026-12-01T12:00:00Z";
+
+        var first = page("/events?limit=1&offset=0" + filters);
+
+        // Comprobamos el primer resultado
+        assertEquals(1, first.get("events").size());
+        assertEquals(prefix + "b",
+                first.get("events").get(0).get("event_id").asText());
+
+        // Comprobamos que next conserva los filtros
+        String next = first.get("next").asText();
+
+        assertTrue(next.contains("source=ids"));
+        assertTrue(next.contains("severity=low"));
+        assertTrue(next.contains("from="));
+        assertTrue(next.contains("to="));
+        assertTrue(next.contains("offset=1"));
+
+        // Seguimos el enlace a la segunda pagina
+        var second = page(next);
+
+        assertEquals(1, second.get("events").size());
+        assertEquals(prefix + "a",
+                second.get("events").get(0).get("event_id").asText());
+
+        assertTrue(second.get("next").isNull());
+    }
 }

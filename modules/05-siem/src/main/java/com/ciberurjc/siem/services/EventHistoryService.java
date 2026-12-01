@@ -24,8 +24,7 @@ public class EventHistoryService {
         if (repository == null) throw new EventStorageUnavailableException();
         List<Event> rows;
         try {
-            rows = repository.findPage(query.limit() + 1, query.offset());
-        } catch (DataAccessResourceFailureException | TransientDataAccessResourceException | QueryTimeoutException exception) {
+            rows = repository.findPage(query.limit() + 1, query);        } catch (DataAccessResourceFailureException | TransientDataAccessResourceException | QueryTimeoutException exception) {
             throw new EventStorageUnavailableException();
         }
         boolean hasMore = rows.size() > query.limit();
