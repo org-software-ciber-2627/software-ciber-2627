@@ -19,6 +19,7 @@ Servicio transversal del que dependen los otros 7 módulos: **autenticación, ro
 | Secreto `siem_db_password` para el SIEM (dueño `svc-siem`) | Implementado |
 | Registro de auditoría interno y envío de logs al IDS (`POST /logs` del módulo 2, lotes de hasta 200, con reintentos si el IDS cae) | Implementado |
 | CORS para el Dashboard (`http://localhost:8007`, en login, register, validate y logout) | Implementado |
+| Tests de contrato de `/auth/login` y `/auth/validate` en el CI compartido | Implementado (AAA-94) |
 | Rotación manual de secretos | Sprint 3 |
 
 > Este README se actualiza en cada Pull Request que cambie el comportamiento del módulo.
@@ -105,6 +106,7 @@ modules/01-identidad/
 ├── contract/        Contrato OpenAPI (openapi.yaml) y su README
 ├── mocks/           Mocks para que otros equipos programen sin esperarnos
 ├── src/             Código fuente del servicio
+├── tests/           Tests unitarios (test_app.py) y tests de contrato (contracts/)
 └── Dockerfile       Imagen del servicio (puerto interno 80)
 ```
 
@@ -140,8 +142,7 @@ Los valores sensibles se leen de **variables de entorno**, nunca del código. El
 | `IDS_URL` | Destino del envío de logs (por defecto `http://ids/logs`) |
 | `IDS_RETRY_SECONDS` | Espera base entre reintentos al IDS (por defecto 30 s, con tope de 300 s) |
 | `IDS_REINTENTOS` | `0` desactiva el hilo de reintentos (solo para pruebas) |
-| `TRUSTED_PROXY_HOPS`, `JWT_EXPIRES_SECONDS` | Opcionales |
-| `DATABASE_URL` | Opcional; por defecto `sqlite:///identidad.db`. En el compose vale `sqlite:////data/identidad.db`, sobre el volumen `identidad-data` |
+| `TRUSTED_PROXY_HOPS`, `JWT_EXPIRES_SECONDS`, `DATABASE_URL` | Opcionales |
 
 ### Cargar las cuentas y los secretos
 
@@ -150,8 +151,6 @@ Las contraseñas y los valores de los secretos **nunca** se escriben en el códi
 1. Copiad `.env.example` a `.env` en la raíz del monorepo (`.env` está en `.gitignore`).
 2. Rellenad `JWT_SECRET_KEY`, `AES_KEY` y, para cada cuenta o secreto que haga falta, su `SERVICE_PASSWORD_*` o `SECRET_*`. Generad valores aleatorios, por ejemplo con `python -c "import secrets; print(secrets.token_urlsafe(24))"`; para `AES_KEY`, `python -c "import os, base64; print(base64.b64encode(os.urandom(32)).decode())"`.
 3. Arrancad con `docker compose up --build`. Al iniciar, Identidad crea las cuentas y guarda cada secreto **cifrado con AES-256-GCM** en la base de datos, con su cuenta dueña. Una variable vacía no crea nada.
-
-   La base de datos está en el volumen `identidad-data`, así que usuarios, cuentas y tokens revocados sobreviven a `docker compose down` y a los reinicios. **El `.env` manda en cada arranque:** si cambiáis la contraseña de una cuenta o el valor de un secreto, se actualiza al volver a levantar Identidad, y lo mismo si rota `AES_KEY` (los secretos se vuelven a cifrar). Quitar una variable **no** borra la cuenta ni el secreto; para empezar de cero, `docker compose down -v` (borra también los usuarios registrados).
 4. Comprobad que funciona haciendo login con la cuenta y leyendo su secreto (ver [`shared/auth-contract.md`](../../shared/auth-contract.md#cómo-leer-un-secreto-desde-vuestro-módulo)).
 5. Entregad cada contraseña de cuenta a su módulo **por mensaje privado**.
 
@@ -161,6 +160,8 @@ Cómo piden los demás módulos su cuenta y leen sus secretos: [`shared/auth-con
 
 El módulo dispone de pruebas automáticas para comprobar el funcionamiento de los endpoints y la lógica del servicio de identidad.
 
+### Tests unitarios
+
 Para ejecutar las pruebas desde la raíz del monorepo, utiliza:
 
 ```
@@ -168,6 +169,46 @@ python -m unittest discover -s modules/01-identidad/tests -p 'test_*.py'
 ```
 
 Las pruebas se ejecutan también automáticamente mediante GitHub Actions cuando se realizan los eventos configurados en el workflow de CI (`.github/workflows/ci.yml`).
+
+### Tests de contrato
+
+Comprueban que las respuestas **reales** de `/auth/login` y `/auth/validate` cumplen [`contract/openapi.yaml`](./contract/openapi.yaml). Están en `modules/01-identidad/tests/contracts/` y se ejecutan en el CI compartido (job `contract-tests-identidad`) en cada push y PR. Si una respuesta deja de cumplir el contrato, el job falla y el CI se pone en rojo.
+
+| Archivo | Qué cubre |
+|---|---|
+| `test_auth_login.py` | `POST /auth/login`: `200` credenciales correctas, `400` faltan campos, `401` contraseña incorrecta o usuario inexistente, `429` tras 5 fallos (con `Retry-After`) |
+| `test_auth_validate.py` | `GET /auth/validate`: `200` token válido, `401` sin token, sin `Bearer`, con firma inválida o revocado tras `/auth/logout` |
+| `conftest.py` | Cliente que valida cada respuesta contra el `openapi.yaml` y usuario de prueba único por ejecución |
+
+A diferencia de los unitarios, necesitan el servicio levantado. Para ejecutarlos en local, desde la raíz del monorepo (en PowerShell funciona igual):
+
+```
+# 1. Tener un .env con JWT_SECRET_KEY, AES_KEY y SIEM_DB_PASSWORD (ver .env.example)
+# 2. Levantar solo Identidad
+docker compose up -d --build --wait identidad
+
+# 3. Instalar dependencias y lanzar los tests de contrato
+pip install -r modules/01-identidad/tests/contracts/requirements.txt
+pytest modules/01-identidad/tests/contracts -v
+
+# 4. Apagar
+docker compose down
+```
+
+Para lanzar solo un endpoint o un caso:
+
+```
+pytest modules/01-identidad/tests/contracts/test_auth_login.py -v
+pytest modules/01-identidad/tests/contracts -k "429" -v
+```
+
+Por defecto prueban `http://localhost:8001`; para otra URL, definid `CONTRACT_BASE_URL` (en PowerShell: `$env:CONTRACT_BASE_URL="http://localhost:8001"`). Cada ejecución crea un usuario nuevo `contrato.<id>` mediante `/auth/register`, así que no hacen falta contraseñas en el repositorio.
+
+Si un test falla, el mensaje indica qué parte de la respuesta no cumple el contrato (o qué valor no era el esperado). Puede ser un cambio en el servicio o un `openapi.yaml` desactualizado: en ambos casos hay que corregirlo y avisar a los equipos consumidores.
+
+La carpeta `contracts/` no lleva `__init__.py` a propósito, para que el comando de los tests unitarios no la recoja.
+
+### Antes de fusionar
 
 Antes de fusionar un Pull Request, el CI debe finalizar correctamente. Si alguna prueba falla, el trabajo de CI se marcará como fallido y será necesario corregir el problema antes de fusionar los cambios.
 
