@@ -337,3 +337,4 @@ jobs:
       - name: Stop services
         if: always()
         run: docker compose down -v
+
