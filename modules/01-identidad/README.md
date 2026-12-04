@@ -172,18 +172,20 @@ Las pruebas se ejecutan también automáticamente mediante GitHub Actions cuando
 
 ### Tests de contrato
 
-Comprueban que las respuestas **reales** de `/auth/login` y `/auth/validate` cumplen [`contract/openapi.yaml`](./contract/openapi.yaml). Están en `modules/01-identidad/tests/contracts/` y se ejecutan en el CI compartido (job `contract-tests-identidad`) en cada push y PR. Si una respuesta deja de cumplir el contrato, el job falla y el CI se pone en rojo.
+Comprueban que las respuestas **reales** de `/auth/login`, `/auth/validate` y `/secrets/{clave}` cumplen [`contract/openapi.yaml`](./contract/openapi.yaml). Están en `modules/01-identidad/tests/contracts/` y se ejecutan en el CI compartido (job `contract-tests-identidad`) en cada push y PR. Si una respuesta deja de cumplir el contrato, el job falla y el CI se pone en rojo.
 
 | Archivo | Qué cubre |
 |---|---|
 | `test_auth_login.py` | `POST /auth/login`: `200` credenciales correctas, `400` faltan campos, `401` contraseña incorrecta o usuario inexistente, `429` tras 5 fallos (con `Retry-After`) |
 | `test_auth_validate.py` | `GET /auth/validate`: `200` token válido, `401` sin token, sin `Bearer`, con firma inválida o revocado tras `/auth/logout` |
-| `conftest.py` | Cliente que valida cada respuesta contra el `openapi.yaml` y usuario de prueba único por ejecución |
+| `test_secrets.py` | `GET /secrets/{clave}`: `200` cuenta dueña, `401` sin token o token inválido, `403` rol analista o cuenta de otro módulo, `404` clave inexistente |
+| `conftest.py` | Cliente que valida cada respuesta contra el `openapi.yaml`, usuario de prueba único por ejecución y cuentas de servicio |
 
 A diferencia de los unitarios, necesitan el servicio levantado. Para ejecutarlos en local, desde la raíz del monorepo (en PowerShell funciona igual):
 
 ```
-# 1. Tener un .env con JWT_SECRET_KEY, AES_KEY y SIEM_DB_PASSWORD (ver .env.example)
+# 1. Tener un .env con JWT_SECRET_KEY, AES_KEY y SIEM_DB_PASSWORD (ver .env.example),
+#    más SERVICE_PASSWORD, SERVICE_PASSWORD_IDS y SECRET_API_KEY para los tests de /secrets
 # 2. Levantar solo Identidad
 docker compose up -d --build --wait identidad
 
@@ -194,6 +196,8 @@ pytest modules/01-identidad/tests/contracts -v
 # 4. Apagar
 docker compose down
 ```
+
+Los tests de `/secrets` necesitan conocer `SERVICE_PASSWORD`, `SERVICE_PASSWORD_IDS` y `SECRET_API_KEY` con **los mismos valores que el `.env`** con el que se levantó Identidad. `pytest` no lee el `.env`, así que en la terminal donde lo lancéis definidlas antes (en PowerShell: `$env:SERVICE_PASSWORD="..."`). Si faltan, esos tests se saltan en local con un mensaje que lo explica; en el CI, que las genera, fallarían.
 
 Para lanzar solo un endpoint o un caso:
 
