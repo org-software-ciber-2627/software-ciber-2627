@@ -19,6 +19,31 @@ SPEC_PATH = Path(__file__).resolve().parents[2] / "contract" / "openapi.yaml"
 TIMEOUT = 10
 
 
+def _variable_requerida(nombre):
+    """Lee una variable de entorno. En el CI, si falta, el test falla (no se salta en silencio);
+    en local, se salta con un mensaje que explica cómo definirla."""
+    valor = os.environ.get(nombre)
+    if valor:
+        return valor
+    mensaje = (
+        f"Falta la variable de entorno {nombre}: tiene que tener el mismo valor que en el .env "
+        "con el que se levantó Identidad (ver README del módulo)."
+    )
+    if os.environ.get("CI"):
+        pytest.fail(mensaje)
+    pytest.skip(mensaje)
+
+
+def _login(username, password):
+    r = requests.post(
+        f"{BASE_URL}/auth/login",
+        json={"username": username, "password": password},
+        timeout=TIMEOUT,
+    )
+    assert r.status_code == 200, f"Login de preparación fallido ({username}): {r.status_code} {r.text}"
+    return r.json()["token"]
+
+
 @pytest.fixture(scope="session")
 def base_url():
     return BASE_URL
@@ -61,23 +86,33 @@ def usuario():
     return datos
 
 
-def _login(usuario):
-    r = requests.post(
-        f"{BASE_URL}/auth/login",
-        json={"username": usuario["username"], "password": usuario["password"]},
-        timeout=TIMEOUT,
-    )
-    assert r.status_code == 200, f"Login de preparación fallido: {r.status_code} {r.text}"
-    return r.json()["token"]
-
-
 @pytest.fixture(scope="session")
 def token(usuario):
-    """Token compartido por toda la sesión: los tests no deben revocarlo."""
-    return _login(usuario)
+    """Token compartido por toda la sesión (rol analista): los tests no deben revocarlo."""
+    return _login(usuario["username"], usuario["password"])
 
 
 @pytest.fixture
 def nuevo_token(usuario):
     """Token recién emitido para cada test; sirve para los que lo revocan con /auth/logout."""
-    return _login(usuario)
+    return _login(usuario["username"], usuario["password"])
+
+
+# ── Cuentas de servicio y secreto sembrado (para /secrets/{clave}) ──────────────────────────
+# Las siembra Identidad al arrancar desde variables de entorno; el CI las genera aleatorias.
+
+@pytest.fixture(scope="session")
+def token_servicio():
+    """Cuenta `servicio`: dueña del secreto `api_key`."""
+    return _login("servicio", _variable_requerida("SERVICE_PASSWORD"))
+
+
+@pytest.fixture(scope="session")
+def token_otra_servicio():
+    """Cuenta `svc-ids`: de rol servicio pero no dueña de `api_key`."""
+    return _login("svc-ids", _variable_requerida("SERVICE_PASSWORD_IDS"))
+
+
+@pytest.fixture(scope="session")
+def valor_api_key():
+    return _variable_requerida("SECRET_API_KEY")
