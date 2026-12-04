@@ -347,7 +347,7 @@ paths:
             Cache-Control:
               description: Siempre `no-store`; la respuesta no debe almacenarse en caché.
               schema:
-                type: string
+                type: integer
                 example: no-store
           content:
             application/json:
