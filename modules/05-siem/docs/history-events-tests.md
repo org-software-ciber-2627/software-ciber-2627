@@ -86,3 +86,46 @@ El runner genera `target/sem66/report.json` y JUnit deja sus resultados en `targ
 OFFSET no ofrece una instantánea entre peticiones: inserciones concurrentes pueden producir repeticiones u omisiones. El máximo de filas no limita bytes, y un offset grande puede ser costoso. El timeout de statement no incluye todos los tiempos de conexión, serialización o transferencia. La API no implementa IAM. Estas pruebas no acreditan integración real con G4 ni las futuras fuentes de HU20.
 
 Los resultados descritos corresponden a una ejecución local sobre la rama de histórico. No acreditan una ejecución en CI ni la compatibilidad de una versión integrada con otros cambios. Tras integrar nuevas funcionalidades, se deben repetir las comprobaciones pertinentes sobre la versión resultante.
+
+## HU11 / SEM-28 — Validación de filtros del histórico
+
+### Matriz de aceptación SEM-151
+
+| Criterio | Prueba principal | Resultado |
+| --- | --- | --- |
+| Filtros individuales y combinados | `filtersIndividuallyAndTogether` | Correcto |
+| Colección vacía sin coincidencias | `filtersIndividuallyAndTogether` | HTTP 200 y continuación nula |
+| Límites temporales independientes | `filtersUsingIndependentTemporalBounds` | Correcto |
+| Rangos inválidos, iguales e invertidos | `rejectsInvalidFiltersWithoutChangingHistory` | HTTP 400 |
+| Parámetros inválidos y repetidos | `rejectsInvalidFiltersWithoutChangingHistory` | HTTP 400 |
+| Intentos de inyección SQL | `rejectsInvalidFiltersWithoutChangingHistory` | Rechazados; datos intactos |
+| Paginación conservando filtros | `filtersHistoryAndPreservesFiltersInNext` | Correcto |
+| SQL parametrizado | `bindsAllFiltersAndPaginationInPreparedSql` | Valores enlazados mediante JDBC |
+| Compatibilidad sin filtros | `filtersIndividuallyAndTogether` y pruebas anteriores | Correcto |
+
+### Resultado de ejecución local — 05/12/2026
+
+Rama: `equipo-05-siem/SEM-150-filtros-historico`.
+
+Commit que recoge las pruebas: `9693296`.
+
+Ejecución realizada mediante `python scripts/test-storage.py`, utilizando PostgreSQL real en Docker.
+
+| Clase | Pruebas | Fallos | Errores | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| EventHistoryPostgresHttpTests | 10 | 0 | 0 | 0 |
+| EventHistoryJdbcTests | 4 | 0 | 0 | 0 |
+| EventHistoryQueryTests | 9 | 0 | 0 | 0 |
+| Total | 23 | 0 | 0 | 0 |
+
+El runner finalizó con código de salida 0.
+
+Los informes JUnit se encuentran en `target/surefire-reports/` y se adjuntan como evidencias de SEM-151.
+
+Para ejecutar el runner en Windows se aplicaron adaptaciones locales temporales relacionadas con `/dev/null`, Maven Wrapper y el ejecutable de Python. Estas adaptaciones no forman parte del commit.
+
+### Validación final SEM-152
+
+Pendiente incorporar las correcciones identificadas por Oliver durante la revisión técnica, relativas a la precisión temporal de PostgreSQL y a la validación contractual de enlaces de continuación con filtros.
+
+Se repetirán las pruebas y el verificador de contrato sobre la versión definitiva. Los resultados locales de SEM-151 no sustituyen la ejecución final del CI.
