@@ -1,4 +1,6 @@
 package com.ciberurjc.siem;
+import com.ciberurjc.siem.models.EventHistoryQuery;
+import java.time.Instant;
 
 import com.ciberurjc.siem.repositories.PostgresEventRepository;
 import org.junit.jupiter.api.Test;
@@ -120,5 +122,61 @@ class EventHistoryJdbcTests {
         row.remove("original_timestamp");
         assertEquals("2026-10-29T12:00:00Z", repository.findPage(1, 0).getFirst().timestamp());
         assertEquals("2026-10-29T12:00:00Z", repository.findById("scanner", "history-id").orElseThrow().timestamp());
+    }
+    @Test
+    void bindsAllFiltersAndPaginationInPreparedSql() {
+
+        var dataSource = new RecordingDataSource();
+
+        // Creamos una consulta con todos los filtros
+        var query = new EventHistoryQuery(
+                10,
+                20,
+                "ids",
+                "high",
+                Instant.parse("2026-12-01T10:00:00Z"),
+                Instant.parse("2026-12-01T12:00:00Z")
+        );
+
+        // Ejecutamos la consulta mediante JDBC
+        assertTrue(repository(dataSource)
+                .findPage(11, query).isEmpty());
+
+        String sql = dataSource.sql
+                .replaceAll("\\s+", " ").trim();
+
+        // Comprobamos que se utilizan parametros SQL
+        assertTrue(sql.contains(
+                "WHERE source = ? AND severity = ? "
+                + "AND occurred_at >= ? AND occurred_at < ?"
+        ), sql);
+
+        // Comprobamos el orden y la paginacion
+        assertTrue(sql.endsWith(
+                "ORDER BY occurred_at DESC, source ASC, "
+                + "event_id ASC LIMIT ? OFFSET ?"
+        ), sql);
+
+        // Comprobamos los valores enlazados
+        assertEquals(Map.of(
+                1, "ids",
+                2, "high",
+                3, OffsetDateTime.parse("2026-12-01T10:00:00Z"),
+                4, OffsetDateTime.parse("2026-12-01T12:00:00Z"),
+                5, 11,
+                6, 20L
+        ), dataSource.parameters);
+
+        // Los valores no deben aparecer directamente en el SQL
+        assertFalse(sql.contains("'ids'"));
+        assertFalse(sql.contains("'high'"));
+        assertFalse(sql.contains("2026-12-01"));
+
+        // Comprobamos el timeout y el cierre de recursos
+        assertEquals(5, dataSource.timeout);
+        assertEquals(1, dataSource.executions);
+        assertEquals(1, dataSource.closedResults);
+        assertEquals(1, dataSource.closedStatements);
+        assertEquals(1, dataSource.closedConnections);
     }
 }

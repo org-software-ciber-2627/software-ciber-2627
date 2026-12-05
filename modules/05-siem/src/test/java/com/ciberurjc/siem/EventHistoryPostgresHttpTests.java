@@ -253,4 +253,121 @@ class EventHistoryPostgresHttpTests {
 
         assertTrue(second.get("next").isNull());
     }
+    @Test
+    void filtersIndividuallyAndTogether() throws Exception {
+
+        // Insertamos eventos con diferentes fuentes y severidades
+        var a = event("a", "ids", "2026-12-01T10:00:00Z");
+        var b = event("b", "honeypot", "2026-12-01T11:00:00Z");
+
+        var c = new Event(
+                prefix + "c",
+                "2026-12-01T12:00:00Z",
+                "ids",
+                "history_fixture",
+                "high",
+                "History fixture",
+                "High severity fixture",
+                java.util.Map.of()
+        );
+
+        repository.save(a);
+        repository.save(b);
+        repository.save(c);
+
+        // Filtramos solamente por fuente
+        var source = page("/events?source=ids");
+        assertEquals(2, source.get("events").size());
+
+        // Filtramos solamente por severidad
+        var severity = page("/events?severity=high");
+        assertEquals(1, severity.get("events").size());
+        assertEquals(c.event_id(),
+                severity.get("events").get(0).get("event_id").asText());
+
+        // Combinamos fuente y severidad mediante AND
+        var combined = page("/events?source=ids&severity=low");
+        assertEquals(1, combined.get("events").size());
+        assertEquals(a.event_id(),
+                combined.get("events").get(0).get("event_id").asText());
+
+        // Comprobamos una consulta sin coincidencias
+        var empty = page("/events?source=honeypot&severity=high");
+
+        assertTrue(empty.get("events").isEmpty());
+        assertTrue(empty.get("next").isNull());
+        assertTrue(empty.get("next_offset").isNull());
+
+        // Sin filtros deben seguir apareciendo los tres eventos
+        assertEquals(3, page("/events").get("events").size());
+    }
+    @Test
+    void filtersUsingIndependentTemporalBounds() throws Exception {
+
+        var a = event("a", "ids", "2026-12-01T10:00:00Z");
+        var b = event("b", "ids", "2026-12-01T11:00:00Z");
+        var c = event("c", "ids", "2026-12-01T12:00:00Z");
+
+        repository.save(a);
+        repository.save(b);
+        repository.save(c);
+
+        // From es inclusivo
+        var from = page("/events?from=2026-12-01T11:00:00Z");
+
+        assertEquals(2, from.get("events").size());
+        assertEquals(c.event_id(),
+                from.get("events").get(0).get("event_id").asText());
+        assertEquals(b.event_id(),
+                from.get("events").get(1).get("event_id").asText());
+
+        // To es exclusivo
+        var to = page("/events?to=2026-12-01T11:00:00Z");
+
+        assertEquals(1, to.get("events").size());
+        assertEquals(a.event_id(),
+                to.get("events").get(0).get("event_id").asText());
+    }
+    @Test
+    void rejectsInvalidFiltersWithoutChangingHistory() throws Exception {
+
+        var input = event("valid", "ids", "2026-12-01T10:00:00Z");
+        repository.save(input);
+
+        // Consultas invalidas
+        for (var suffix : List.of(
+                "?source=unknown",
+                "?severity=urgent",
+                "?source=ids&source=scanner",
+                "?severity=low&severity=high",
+                "?from=invalid",
+                "?to=2026-02-30T10:00:00Z",
+                "?from=2026-12-01T12:00:00Z&to=2026-12-01T10:00:00Z",
+                "?from=2026-12-01T10:00:00Z&to=2026-12-01T10:00:00Z",
+                "?source=ids%27%20OR%20%271%27%3D%271",
+                "?severity=low%27%20OR%20%271%27%3D%271"
+        )) {
+
+            var response = get("/events" + suffix);
+
+            assertEquals(400, response.statusCode(),
+                    suffix + response.body());
+
+            assertEquals("VALIDATION_ERROR",
+                    mapper.readTree(response.body())
+                            .get("error").get("code").asText());
+
+            assertEquals("no-store",
+                    response.headers()
+                            .firstValue("Cache-Control").orElseThrow());
+        }
+
+        // Comprobamos que ninguna consulta ha modificado los datos
+        assertEquals(1, page("/events").get("events").size());
+
+        assertEquals(input,
+                repository.findById(
+                        input.source(), input.event_id()
+                ).orElseThrow());
+    }
 }
