@@ -1,4 +1,4 @@
-version: '3.8'
+version: "3.8"
 
 services:
   identidad:
@@ -28,6 +28,10 @@ services:
       JWT_EXPIRES_SECONDS: ${JWT_EXPIRES_SECONDS:-1800}
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
       IDS_URL: "http://ids/logs"
+      # Base de datos en un volumen: usuarios y tokens revocados sobreviven a reinicios (AAA-106)
+      DATABASE_URL: "sqlite:////data/identidad.db"
+    volumes:
+      - identidad-data:/data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/health"]
       interval: 10s
@@ -42,8 +46,9 @@ services:
     environment:
       SIEM_URL: "http://siem:80/events"
       IDENTIDAD_URL: ${IDENTIDAD_URL:-http://identidad:80}
-      IDS_SERVICE_USERNAME: ${IDS_SERVICE_USERNAME:-servicio}
-      IDS_SERVICE_PASSWORD: ${SERVICE_PASSWORD:-}
+      # Cuenta propia del IDS (Identidad 1.4.0); la misma variable crea la cuenta en identidad
+      IDS_SERVICE_USERNAME: ${IDS_SERVICE_USERNAME:-svc-ids}
+      IDS_SERVICE_PASSWORD: ${SERVICE_PASSWORD_IDS:-}
     networks:
       - ciberurjc
     healthcheck:
@@ -118,7 +123,15 @@ services:
       - ciberurjc
     environment:
       PORT: "80"
-      SIEM_URL: "http://siem:80/events"
+      SIEM_URL: ${SIEM_URL:-http://siem:80/events}
+      IDENTITY_URL: ${IDENTIDAD_URL:-http://identidad:80}
+      SCAN_DB_PATH: /data/scans.db
+      # Cuenta propia del escáner (Identidad 1.4.0): la misma variable crea svc-escaner en identidad
+      SIEM_SVC_USER: ${SIEM_SVC_USER:-svc-escaner}
+      SIEM_SVC_PASSWORD: ${SERVICE_PASSWORD_ESCANER:-}
+      SIEM_TOKEN_REFRESH_SECONDS: ${SIEM_TOKEN_REFRESH_SECONDS:-1500}
+    volumes:
+      - escaner-data:/data
     healthcheck:
       test:
         - CMD
@@ -182,17 +195,28 @@ services:
       - "8006:80"
     environment:
       SIEM_URL: ${SIEM_URL:-http://siem:80}
+      IDENTITY_URL: ${IDENTIDAD_URL:-http://identidad:80}
+      SOAR_SERVICE_USER: ${SOAR_SERVICE_USER:-svc-soar}
+      SOAR_SERVICE_PASSWORD: ${SERVICE_PASSWORD_SOAR:-}
       DATABASE_PATH: /data/soar.db
       POLL_INTERVAL_SECONDS: ${SOAR_POLL_INTERVAL_SECONDS:-30}
     volumes:
       - soar-data:/data
     depends_on:
+      identidad:
+        condition: service_healthy
       siem:
         condition: service_healthy
     networks:
       - ciberurjc
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health')"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health')",
+        ]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -230,6 +254,28 @@ services:
     build: ./modules/08-pentesting
     ports:
       - "8008:80"
+    environment:
+      # Spring Boot escucha en 8080 por defecto; el compose y el healthcheck usan el 80
+      SERVER_PORT: "80"
+      SPRING_DATASOURCE_URL: jdbc:mysql://pentest-mysql:3306/g8_sw?createDatabaseIfNotExist=true
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${PENTEST_DB_PASSWORD:?Define PENTEST_DB_PASSWORD en el entorno (se genera en CI; ver .env.example)}
+      PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot:80}
+      PENTEST_E2E_PORTS: ${PENTEST_E2E_PORTS:-80}
+      PENTEST_E2E_HYDRA_SERVICE: ${PENTEST_E2E_HYDRA_SERVICE:-http-post-form}
+      PENTEST_E2E_HYDRA_USER: ${PENTEST_E2E_HYDRA_USER:-root}
+      PENTEST_E2E_HYDRA_FORM: '${PENTEST_E2E_HYDRA_FORM:-/login:email=^USER^&password=^PASS^:F=Credenciales incorrectas}'
+
+      SIEM_ENABLED: ${SIEM_ENABLED:-true}
+      SIEM_URL: ${SIEM_URL:-http://siem:80/events}
+      IDENTITY_LOGIN_URL: ${IDENTIDAD_URL:-http://identidad:80}/auth/login
+      # Cuenta propia de Pentesting (Identidad 1.4.0): la misma variable crea svc-pentesting en identidad.
+      # No se usa SIEM_AUTH_USER del host porque el servicio siem ya lo usa con otro valor (svc-siem).
+      SIEM_AUTH_USER: ${PENTESTING_SERVICE_USER:-svc-pentesting}
+      SIEM_AUTH_PASSWORD: ${SERVICE_PASSWORD_PENTESTING:-}
+    depends_on:
+      pentest-mysql:
+        condition: service_healthy
     networks:
       - ciberurjc
       - honeypot-publica
@@ -238,7 +284,23 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 5s
+      start_period: 30s
+
+  pentest-mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: g8_sw
+      MYSQL_ROOT_PASSWORD: ${PENTEST_DB_PASSWORD:?Define PENTEST_DB_PASSWORD en el entorno (se genera en CI; ver .env.example)}
+    volumes:
+      - pentest-db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 60s
+    networks:
+      - ciberurjc
 
 networks:
   ciberurjc:
@@ -259,6 +321,9 @@ networks:
     internal: true
 
 volumes:
+  identidad-data:
   honeypot-data:
   soar-data:
+  escaner-data:
   siem-postgres-data:
+  pentest-db-data:
