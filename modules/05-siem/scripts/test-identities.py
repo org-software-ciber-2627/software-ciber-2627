@@ -80,6 +80,15 @@ def error_code(body):
     return None
 
 
+def valid_alert_list(body):
+    """True si el cuerpo cumple AlertsResponse (openapi.json): {"alerts": [...]} y cada
+    alerta es un objeto con alert_id de tipo texto no vacío. Una lista vacía es válida."""
+    if not isinstance(body, dict) or not isinstance(body.get("alerts"), list):
+        return False
+    return all(isinstance(a, dict) and isinstance(a.get("alert_id"), str)
+               and a["alert_id"].strip() for a in body["alerts"])
+
+
 def login(username, password):
     """Un unico intento, sin reintentar. Devuelve (token, None) o (None, motivo)."""
     if not password:
@@ -203,13 +212,24 @@ def main():
         s, b, _ = call(f"{SIEM}/alerts", token=token)
         check("svc-soar", "GET /alerts", 200, None, s, b)
 
+        # El listado debe cumplir AlertsResponse: si no, GET /alerts cuenta como fallo
+        # aunque el código sea 200, y el detalle no se prueba con datos dudosos.
+        listing_ok = s == 200 and valid_alert_list(b)
+        if s == 200 and not listing_ok:
+            rows[-1] = rows[-1][:3] + ("200, listado no cumple AlertsResponse", False)
+            print("MAL svc-soar GET /alerts no devuelve {\"alerts\": [...]} "
+                  "con alert_id de tipo texto")
+
         # Detalle por alert_id (criterio de roles-permissions.md): se usa una alerta
         # real, preferiblemente generada por un evento aceptado en este recorrido,
         # para que el 403 del productor no pueda confundirse con un 404.
-        alerts = b.get("alerts", []) if s == 200 and isinstance(b, dict) else []
+        alerts = b["alerts"] if listing_ok else []
         own = [a for a in alerts if a.get("event_id") in accepted]
         alert_id = (own or alerts or [{}])[0].get("alert_id")
-        if not alert_id:
+        if not listing_ok:
+            omit("svc-soar", "GET /alerts no devolvió un listado válido", 1)
+            omit("svc-honeypot", "sin alert_id válido para probar el detalle", 1)
+        elif not alert_id:
             omit("svc-soar", "GET /alerts no devolvió ninguna alerta", 1)
             omit("svc-honeypot", "sin alert_id para probar el detalle", 1)
         else:
