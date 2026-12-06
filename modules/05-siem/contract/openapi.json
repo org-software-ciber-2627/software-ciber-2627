@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "SIEM Ã‚Â· Event ingestion and static alerts",
+    "title": "SIEM · Event ingestion and static alerts",
     "version": "0.5.0",
     "description": "Persistent event ingestion, paginated event history and real alert queries. Every operation except GET /health requires a Bearer token issued by Identity (Module 1) and validated with GET /auth/validate on each request (SEM-133, contract identity-auth.md). Authorization per account and role follows contract/roles-permissions.md (SEM-141/SEM-142): an authenticated request without permission receives 403."
   },
@@ -25,7 +25,7 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "summary": "Salud del mÃƒÂ³dulo",
+        "summary": "Salud del módulo",
         "responses": {
           "200": {
             "description": "Service health response.",
@@ -441,7 +441,8 @@
             "description": "Inclusive lower timestamp bound in UTC with Z suffix. Optional and independently applicable. Comparisons use occurred_at with PostgreSQL microsecond precision.",
             "schema": {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
             },
             "example": "2026-12-01T10:00:00Z"
           },
@@ -452,7 +453,8 @@
             "description": "Exclusive upper timestamp bound in UTC with Z suffix. When both bounds are supplied, from must be earlier than to. No additional interval duration limit applies. Comparisons use occurred_at with PostgreSQL microsecond precision.",
             "schema": {
               "type": "string",
-              "format": "date-time"
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
             },
             "example": "2026-12-01T12:00:00Z"
           }
@@ -530,7 +532,7 @@
                         }
                       ],
                       "next_offset": 1,
-                      "next": "/events?limit=1&offset=1"
+                      "next": "/events?limit=1&offset=1&source=scanner&severity=low&from=2026-10-29T12:00:00Z&to=2026-10-29T13:00:00Z"
                     }
                   }
                 }
@@ -538,7 +540,7 @@
             }
           },
           "400": {
-            "description": "Invalid, duplicate, unknown or unsafe query parameters.",
+            "description": "Invalid, duplicate, unknown or unsafe query parameters, including an invalid timestamp or from greater than or equal to to.",
             "headers": {
               "Cache-Control": {
                 "description": "Prevents caching event data and handled history errors.",
@@ -1389,8 +1391,8 @@
               "null"
             ],
             "format": "uri-reference",
-            "pattern": "^/(?:[^/?#\\\\]+/)*events\\?limit=[0-9]+&offset=[0-9]+$",
-            "description": "Origin-relative continuation reference preserving the Servlet context and requested limit. Resolve against the API origin; no scheme or host is included."
+            "pattern": "^/(?:[^/?#\\\\]+/)*events\\?limit=[0-9]+&offset=[0-9]+(?:&(?:source|severity|from|to)=[^&#/]+)*$",
+            "description": "Origin-relative continuation reference preserving the Servlet context, requested limit and active filters. Resolve against the API origin; no scheme or host is included."
           }
         },
         "oneOf": [

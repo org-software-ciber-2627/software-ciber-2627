@@ -30,7 +30,7 @@ class EventHistoryQueryTests {
     @Test
     void rejectsMalformedOrExcessiveInputBeforeStorage() {
         for (String value : new String[]{"", " ", "-1", "+1", "1.5", "1e2", "NaN", "0 OR 1=1",
-                "0;DROP TABLE events", "9223372036854775808", "00000000000000000000", "ï¼‘ï¼’"}) {
+                "0;DROP TABLE events", "9223372036854775808", "00000000000000000000", "\uFF11\uFF12"}) {
             for (String name : new String[]{"limit", "offset"}) {
                 var parameters = new LinkedMultiValueMap<String, String>();
                 parameters.add(name, value);

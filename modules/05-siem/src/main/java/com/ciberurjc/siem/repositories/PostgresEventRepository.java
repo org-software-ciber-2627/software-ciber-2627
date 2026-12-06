@@ -3,7 +3,6 @@ import com.ciberurjc.siem.models.Event;
 import com.ciberurjc.siem.models.EventHistoryQuery;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import com.ciberurjc.siem.models.Event;
 import com.ciberurjc.siem.exceptions.UnstorableEventException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
@@ -176,7 +175,8 @@ public class PostgresEventRepository implements EventRepository {
             .query(this::mapEvent)
             .list();
     }
-        @Override
+
+    @Override
     public List<Event> findPage(int fetchLimit, EventHistoryQuery query) {
 
         // Validamos los limites de paginacion
@@ -205,14 +205,14 @@ public class PostgresEventRepository implements EventRepository {
         if (query.from() != null) {
             conditions.add("occurred_at >= :fromTimestamp");
             parameters.put("fromTimestamp",
-                    query.from().atOffset(ZoneOffset.UTC));
+                    toHistoryTimestampBound(query.from()));
         }
 
         // Limite temporal superior exclusivo
         if (query.to() != null) {
             conditions.add("occurred_at < :toTimestamp");
             parameters.put("toTimestamp",
-                    query.to().atOffset(ZoneOffset.UTC));
+                    toHistoryTimestampBound(query.to()));
         }
 
         // Construimos la consulta SQL
@@ -243,6 +243,13 @@ public class PostgresEventRepository implements EventRepository {
                 .params(parameters)
                 .query(this::mapEvent)
                 .list();
+    }
+
+    private static OffsetDateTime toHistoryTimestampBound(Instant value) {
+        // Both >= and < preserve their exact comparison against stored microseconds at this boundary.
+        int remainingNanos = value.getNano() % 1_000;
+        Instant boundary = remainingNanos == 0 ? value : value.plusNanos(1_000 - remainingNanos);
+        return boundary.atOffset(ZoneOffset.UTC);
     }
 
     private Event mapEvent(ResultSet result, int rowNumber) throws SQLException {

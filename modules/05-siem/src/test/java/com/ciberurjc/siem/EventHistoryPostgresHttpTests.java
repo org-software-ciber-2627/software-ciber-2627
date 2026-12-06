@@ -370,4 +370,19 @@ class EventHistoryPostgresHttpTests {
                         input.source(), input.event_id()
                 ).orElseThrow());
     }
+
+    @Test
+    void usesExactBoundsAgainstStoredMicroseconds() throws Exception {
+        repository.save(event("before", "ids", "2026-12-01T10:00:00.123456Z"));
+        repository.save(event("after", "ids", "2026-12-01T10:00:00.123457Z"));
+        String boundary = "2026-12-01T10:00:00.123456001Z";
+
+        var lower = page("/events?from=" + boundary).get("events");
+        assertEquals(1, lower.size());
+        assertEquals(prefix + "after", lower.get(0).get("event_id").asText());
+
+        var upper = page("/events?to=" + boundary).get("events");
+        assertEquals(1, upper.size());
+        assertEquals(prefix + "before", upper.get(0).get("event_id").asText());
+    }
 }
