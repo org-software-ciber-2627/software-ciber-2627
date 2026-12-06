@@ -126,6 +126,10 @@ Para ejecutar el runner en Windows se aplicaron adaptaciones locales temporales 
 
 ### Validación final SEM-152
 
-Pendiente incorporar las correcciones identificadas por Oliver durante la revisión técnica, relativas a la precisión temporal de PostgreSQL y a la validación contractual de enlaces de continuación con filtros.
+La validación final de SEM-152 se ha completado el 06/12/2026 sobre el commit `6a91a07` de la rama `equipo-05-siem/SEM-150-filtros-historico`.
 
-Se repetirán las pruebas y el verificador de contrato sobre la versión definitiva. Los resultados locales de SEM-151 no sustituyen la ejecución final del CI.
+Se han ejecutado un total de 24 pruebas específicas del histórico, distribuidas en 11 pruebas HTTP con PostgreSQL real (EventHistoryPostgresHttpTests), 4 pruebas de consultas JDBC (EventHistoryJdbcTests) y 9 pruebas de validación de parámetros (EventHistoryQueryTests). Todas ellas se han superado correctamente, con 0 fallos, 0 errores y 0 pruebas omitidas.
+
+La regresión con PostgreSQL real y el verificador de contrato han finalizado correctamente, obteniendo un código de salida 0. Asimismo, tanto el [CI general #624](https://github.com/org-software-ciber-2627/software-ciber-2627/actions/runs/47691962547) como el [workflow específico SIEM storage](https://github.com/org-software-ciber-2627/software-ciber-2627/actions/runs/47692905557) han finalizado satisfactoriamente.
+
+Oliver ha realizado la revisión técnica del commit `6a91a07`, dando su visto bueno a la implementación y confirmando que los enlaces `next` conservan los filtros activos, que los límites temporales respetan la precisión de PostgreSQL y que ambos comportamientos quedan recogidos en el contrato.
