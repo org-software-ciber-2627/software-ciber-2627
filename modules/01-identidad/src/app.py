@@ -1,4 +1,4 @@
-"""Módulo 1 · Identidad y secretos: servicio HTTP completo en un único fichero (contrato v1.4.0).
+"""Módulo 1 · Identidad y secretos: servicio HTTP completo en un único fichero (contrato v1.5.0).
 
 Sprint 1: GET /health, POST /auth/register (AAA-18), POST /auth/login (AAA-3) y emisión del
 token (AAA-19). Además incluye GET /auth/validate (adelanta AAA-20) y GET /secrets/{clave}
@@ -109,7 +109,7 @@ ROLES = ("admin", "analista", "servicio")
 DEFAULT_ROLE = "analista"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CLAVE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-EVENTOS = ("login_ok", "login_failed", "invalid_user", "secret_read", "secret_denied", "limit_exceeded")
+EVENTOS = ("login_ok", "login_failed", "invalid_user", "secret_read", "secret_denied", "limit_exceeded", "secret_rotated", "secret_rotation_denied")
 
 IDS_URL   = os.environ.get("IDS_URL", "http://ids/logs")
 _LOG_HOST = "identidad"  # fijo: el contenido de raw_line debe ser idéntico en cada reintento
@@ -327,7 +327,7 @@ def _format_raw_line(log):
     elif log.event_type == "limit_exceeded":
         message = f"authentication attempts exceeded from {ip}{port_part}"
     else:
-        # secret_read, secret_denied: sin equivalente OpenSSH → mensaje informativo genérico
+        # secret_read, secret_denied, secret_rotated, secret_rotation_denied: sin equivalente OpenSSH → mensaje informativo genérico
         # Todo valor que pueda venir del usuario se sanea (la clave de un secreto denegado llega
         # sin validar): sin espacios ni saltos de línea no puede fabricar una línea de login falsa.
         parts = [f"event={_sanitize_log_field(log.event_type)}", f"result={_sanitize_log_field(log.result)}"]
@@ -685,6 +685,38 @@ def leer_secreto(clave):
     respuesta = jsonify(clave=clave, valor=valor)
     respuesta.headers["Cache-Control"] = "no-store"  # contrato: nunca en caché
     return respuesta
+
+@app.put("/secrets/<clave>")
+def rotar_secreto(clave):
+    claims, err = check_auth(required_roles=["admin"])
+    if err:
+        # solo se audita si hay token válido (403); sin token (401) no sabemos quién es
+        if err[1] == 403:
+            registrar_evento("secret_rotation_denied", "fail", username=get_jwt().get("sub"),
+                             role=get_jwt().get("role"), clave=clave[:100])
+        return jsonify(error=err[0]), err[1]
+    if not CLAVE_RE.match(clave):
+        return jsonify(error="Clave no válida"), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="El cuerpo debe ser un JSON con el campo valor"), 400
+    valor = data.get("valor")
+    if not (isinstance(valor, str) and valor):
+        return jsonify(error="Falta el campo valor o está vacío"), 400
+    secret = Secret.query.filter_by(clave=clave).first()
+    if not secret:
+        registrar_evento("secret_rotation_denied", "fail", username=claims["sub"],
+                         role=claims.get("role"), clave=clave)
+        return jsonify(error="No se encontró un secreto para esa clave"), 404
+    # encrypt genera un nonce (iv) nuevo en cada llamada
+    enc, iv, tag = encrypt(valor, get_aes_key())
+    secret.valor_encriptado = enc
+    secret.iv = iv
+    secret.tag = tag
+    db.session.commit()
+    registrar_evento("secret_rotated", "ok", username=claims["sub"],
+                     role=claims.get("role"), clave=clave)
+    return jsonify(clave=clave, message="Secreto rotado"), 200
 
 
 # ── Salud y errores ───────────────────────────────────────────────────────────
