@@ -45,6 +45,19 @@ Este recorrido debe ejecutarse en directo, sin mocks y con la plataforma despleg
 6. Confirmar en el [Dashboard](modules/07-dashboard/README.md) que se muestran la alerta, el incidente, los hallazgos, la actividad del Honeypot y la salud de los ocho módulos.
 
 
+## Plan de release y checklist de despliegue (DASHG7-161)
+
+| Fecha | Hito y comprobación | Responsable |
+|---|---|---|
+| 26/11/2026 | Contratos congelados; confirmar contratos de los ocho módulos. | Embajador de cada equipo |
+| 05/12/2026 | Feature freeze; no añadir funcionalidades nuevas. | Embajador de cada equipo |
+| 11/12/2026 | Code freeze; aceptar solo correcciones de defectos y comprobar que el CI está en verde. | Responsable de release: embajador del Dashboard |
+| 13/12/2026 | Desplegar la release candidate; verificar los ocho healthchecks y ejecutar el escenario §3.7. | Embajador del Dashboard, con apoyo de los equipos responsables |
+| 15/12/2026 | Sprint Review; presentar la release candidate y los resultados de las pruebas. | Embajador del Dashboard y embajadores de los equipos |
+
+La rama `release/sprint-3` se creará desde el SHA candidato aceptado. No se incorporarán cambios directamente: las correcciones deberán revisarse y superar el CI antes de entrar en la release.
+
+
 ## Flujo de trabajo
 
 1. Cada equipo trabaja en su propia rama (`equipo-NN-nombre`).
