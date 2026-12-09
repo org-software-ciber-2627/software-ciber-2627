@@ -21,7 +21,7 @@ Monorepo compartido de la asignatura Ingeniería del Software (3º Grado en Cibe
 cp .env.example .env
 ```
 
-Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y las variables `SERVICE_PASSWORD_*` que requiere la integración. Si `SIEM_DB_PASSWORD` está vacía, Docker Compose no arranca. Usa valores locales de prueba y no compartas ni subas el archivo `.env`.
+Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y `PENTEST_DB_PASSWORD` para que Compose pueda iniciar las bases de datos; `JWT_SECRET_KEY` y `ADMIN_PASSWORD` para iniciar sesión en el Dashboard; y las variables `SERVICE_PASSWORD_*` que requiere la integración. `SECRET_SIEM_DB_PASSWORD` debe coincidir con `SIEM_DB_PASSWORD`. Usa valores locales de prueba y no compartas ni subas `.env`.
 
 ```bash
 docker compose up --build -d
