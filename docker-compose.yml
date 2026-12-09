@@ -265,6 +265,7 @@ services:
       PENTEST_E2E_HYDRA_SERVICE: ${PENTEST_E2E_HYDRA_SERVICE:-http-post-form}
       PENTEST_E2E_HYDRA_USER: ${PENTEST_E2E_HYDRA_USER:-root}
       PENTEST_E2E_HYDRA_FORM: '${PENTEST_E2E_HYDRA_FORM:-/login:email=^USER^&password=^PASS^:F=Credenciales incorrectas}'
+      PENTEST_E2E_USER_PASSWORD: ${PENTEST_E2E_USER_PASSWORD:-}
 
       SIEM_ENABLED: ${SIEM_ENABLED:-true}
       SIEM_URL: ${SIEM_URL:-http://siem:80/events}
