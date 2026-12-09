@@ -24,12 +24,26 @@ cp .env.example .env
 Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y las variables `SERVICE_PASSWORD_*` que requiere la integración. Si `SIEM_DB_PASSWORD` está vacía, Docker Compose no arranca. Usa valores locales de prueba y no compartas ni subas el archivo `.env`.
 
 ```bash
-docker compose up --build
+docker compose up --build -d
+docker compose ps
 ```
-
+Espera a que los ocho módulos aparezcan como healthy antes de continuar con el escenario.
 
 
 Cada módulo responde en `http://localhost:80NN/health` con `{"status":"ok","module":"NN-nombre"}`.
+
+
+## Escenario de demostración de extremo a extremo (§3.7)
+
+Este recorrido debe ejecutarse en directo, sin mocks y con la plataforma desplegada:
+
+1. Iniciar sesión una sola vez en el Dashboard con una cuenta del Módulo 1 (Identidad).
+2. El equipo de Pentesting lanza una campaña de fuerza bruta y escaneo siguiendo el procedimiento CampañaE2E del [README de Pentesting](modules/08-pentesting/README.md).
+3. Comprobar la detección del [Honeypot](modules/03-honeypot/README.md) y el [IDS](modules/02-ids/README.md), y los hallazgos del último escaneo del [Escáner](modules/04-escaner/README.md).
+4. Comprobar que el [SIEM](modules/05-siem/README.md) genera una alerta priorizada.
+5. Comprobar en el [SOAR](modules/06-soar/README.md) el incidente, el playbook de bloqueo simulado y las métricas MTTD y MTTR.
+6. Confirmar en el [Dashboard](modules/07-dashboard/README.md) que se muestran la alerta, el incidente, los hallazgos, la actividad del Honeypot y la salud de los ocho módulos.
+
 
 ## Flujo de trabajo
 
