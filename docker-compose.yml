@@ -1,3 +1,5 @@
+version: "3.8"
+
 services:
   identidad:
     build: ./modules/01-identidad
@@ -253,76 +255,75 @@ services:
     ports:
       - "8008:80"
     environment:
-      SERVER_PORT: 80
+      # Spring Boot escucha en 8080 por defecto; el compose y el healthcheck usan el 80
+      SERVER_PORT: "80"
       SPRING_DATASOURCE_URL: jdbc:mysql://pentest-mysql:3306/g8_sw?createDatabaseIfNotExist=true
-      SPRING_DATASOURCE_USERNAME: ${PENTEST_MYSQL_USER:?Set PENTEST_MYSQL_USER in .env}
-      SPRING_DATASOURCE_PASSWORD: ${PENTEST_MYSQL_PASSWORD:?Set PENTEST_MYSQL_PASSWORD in .env}
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${PENTEST_DB_PASSWORD:?Define PENTEST_DB_PASSWORD en el entorno (se genera en CI; ver .env.example)}
       PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot:80}
       PENTEST_E2E_PORTS: ${PENTEST_E2E_PORTS:-80}
-      PENTEST_E2E_USER_PASSWORD: ${PENTEST_E2E_USER_PASSWORD:-}
       PENTEST_E2E_HYDRA_SERVICE: ${PENTEST_E2E_HYDRA_SERVICE:-http-post-form}
-      PENTEST_E2E_HYDRA_USER: ${PENTEST_E2E_HYDRA_USER:-admin@juice-sh.op}
-      PENTEST_E2E_HYDRA_FORM: ${PENTEST_E2E_HYDRA_FORM:-}
+      PENTEST_E2E_HYDRA_USER: ${PENTEST_E2E_HYDRA_USER:-root}
+      PENTEST_E2E_HYDRA_FORM: '${PENTEST_E2E_HYDRA_FORM:-/login:email=^USER^&password=^PASS^:F=Credenciales incorrectas}'
+
       SIEM_ENABLED: ${SIEM_ENABLED:-true}
-      SIEM_URL: ${PENTEST_SIEM_URL:-http://siem:80/events}
+      SIEM_URL: ${SIEM_URL:-http://siem:80/events}
       IDENTITY_LOGIN_URL: ${IDENTIDAD_URL:-http://identidad:80}/auth/login
-      SIEM_AUTH_USER: ${SIEM_AUTH_USER:-svc-pentesting}
+      # Cuenta propia de Pentesting (Identidad 1.4.0): la misma variable crea svc-pentesting en identidad.
+      # No se usa SIEM_AUTH_USER del host porque el servicio siem ya lo usa con otro valor (svc-siem).
+      SIEM_AUTH_USER: ${PENTESTING_SERVICE_USER:-svc-pentesting}
       SIEM_AUTH_PASSWORD: ${SERVICE_PASSWORD_PENTESTING:-}
     depends_on:
       pentest-mysql:
         condition: service_healthy
-      honeypot:
-        condition: service_started
     networks:
       - ciberurjc
       - honeypot-publica
-      - pentest-data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/health"]
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 60s
+      start_period: 30s
 
   pentest-mysql:
     image: mysql:8.4
     environment:
       MYSQL_DATABASE: g8_sw
-      MYSQL_ROOT_PASSWORD: ${PENTEST_MYSQL_ROOT_PASSWORD:?Set PENTEST_MYSQL_ROOT_PASSWORD in .env}
-      MYSQL_USER: ${PENTEST_MYSQL_USER:?Set PENTEST_MYSQL_USER in .env}
-      MYSQL_PASSWORD: ${PENTEST_MYSQL_PASSWORD:?Set PENTEST_MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${PENTEST_DB_PASSWORD:?Define PENTEST_DB_PASSWORD en el entorno (se genera en CI; ver .env.example)}
     volumes:
       - pentest-db-data:/var/lib/mysql
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping --host=127.0.0.1 --user=root --password=\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
       interval: 5s
       timeout: 3s
       retries: 20
-      start_period: 30s
+      start_period: 60s
     networks:
-      - pentest-data
+      - ciberurjc
 
 networks:
   ciberurjc:
     driver: bridge
-  pentest-data:
-    internal: true
-  siem-bd:
-    internal: true
   honeypot-publica:
     driver: bridge
-  honeypot-entrada:
-    internal: true
   honeypot-siem:
+    driver: bridge
+    internal: true
+  honeypot-entrada:
+    driver: bridge
     internal: true
   honeypot-identidad:
+    driver: bridge
+    internal: true
+  siem-bd:
+    driver: bridge
     internal: true
 
 volumes:
-  pentest-db-data:
   identidad-data:
   honeypot-data:
+  soar-data:
   escaner-data:
   siem-postgres-data:
-  soar-data:
+  pentest-db-data:
