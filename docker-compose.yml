@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
   identidad:
     build: ./modules/01-identidad
@@ -259,12 +257,17 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://pentest-mysql:3306/g8_sw?createDatabaseIfNotExist=true
       SPRING_DATASOURCE_USERNAME: ${PENTEST_MYSQL_USER:?Set PENTEST_MYSQL_USER in .env}
       SPRING_DATASOURCE_PASSWORD: ${PENTEST_MYSQL_PASSWORD:?Set PENTEST_MYSQL_PASSWORD in .env}
-      PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot/health}
+      PENTEST_E2E_TARGET_URL: ${PENTEST_E2E_TARGET_URL:-http://honeypot:80}
       PENTEST_E2E_PORTS: ${PENTEST_E2E_PORTS:-80}
       PENTEST_E2E_USER_PASSWORD: ${PENTEST_E2E_USER_PASSWORD:-}
       PENTEST_E2E_HYDRA_SERVICE: ${PENTEST_E2E_HYDRA_SERVICE:-http-post-form}
       PENTEST_E2E_HYDRA_USER: ${PENTEST_E2E_HYDRA_USER:-admin@juice-sh.op}
       PENTEST_E2E_HYDRA_FORM: ${PENTEST_E2E_HYDRA_FORM:-}
+      SIEM_ENABLED: ${SIEM_ENABLED:-true}
+      SIEM_URL: ${PENTEST_SIEM_URL:-http://siem:80/events}
+      IDENTITY_LOGIN_URL: ${IDENTIDAD_URL:-http://identidad:80}/auth/login
+      SIEM_AUTH_USER: ${SIEM_AUTH_USER:-svc-pentesting}
+      SIEM_AUTH_PASSWORD: ${SERVICE_PASSWORD_PENTESTING:-}
     depends_on:
       pentest-mysql:
         condition: service_healthy
@@ -272,6 +275,7 @@ services:
         condition: service_started
     networks:
       - ciberurjc
+      - honeypot-publica
       - pentest-data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/health"]
@@ -304,6 +308,21 @@ networks:
     driver: bridge
   pentest-data:
     internal: true
+  siem-bd:
+    internal: true
+  honeypot-publica:
+    driver: bridge
+  honeypot-entrada:
+    internal: true
+  honeypot-siem:
+    internal: true
+  honeypot-identidad:
+    internal: true
 
 volumes:
   pentest-db-data:
+  identidad-data:
+  honeypot-data:
+  escaner-data:
+  siem-postgres-data:
+  soar-data:
