@@ -15,6 +15,7 @@ from soar.repositories.response_repository import SqliteResponseRepository
 from soar.repositories.status_history_repository import SqliteStatusHistoryRepository
 from soar.services.automation_detector import evaluate_automation
 from soar.services.blacklist_service import BlacklistService
+from soar.services.metrics_service import MetricsService
 from soar.services.playbook_service import PlaybookService
 from soar.services.priority_service import prioritize
 from soar.services.response_mapper import responses_from_playbook_output
@@ -138,8 +139,10 @@ class SoarPipeline:
         """
         Datos añadidos a GET /incidents, indexados por alert_key.
         applied_playbook es el playbook de las respuestas registradas, sea cual sea su status.
+        mttd_seconds y mttr_seconds (HU17.2) son las métricas de HU16 de cada incidente, o null si no hay datos.
         """
         views = {}
+        metrics = MetricsService(self._incidents)
         for incident in self._incidents.find_all():
             decision = evaluate_automation(incident)
             responses = self._responses.list_responses_by_incident(incident.incident_id)
@@ -153,6 +156,8 @@ class SoarPipeline:
                 "status": incident.status,
                 "created_at": incident.created_at,
                 "resolved_at": incident.resolved_at,
+                "mttd_seconds": metrics.calculate_mttd(incident),
+                "mttr_seconds": metrics.calculate_mttr(incident),
                 "applied_playbook": responses[0].playbook if responses else None,
                 "automation": decision.model_dump(),
                 "responses": [response.model_dump(mode="json") for response in responses],

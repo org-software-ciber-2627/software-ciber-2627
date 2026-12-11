@@ -99,6 +99,16 @@ Sin incidentes:
 
 El formato queda congelado desde el 26/11; cualquier cambio va al registro de cambios del SoS.
 
+## Métricas por incidente en `GET /incidents` (HU17.2, `SB-82`)
+
+Cada incidente de `GET /incidents` lleva también `mttd_seconds` y `mttr_seconds`, calculados con
+`MetricsService.calculate_mttd` y `calculate_mttr` sobre ese incidente solo:
+
+- `mttd_seconds` = `created_at − alert_timestamp`; `null` si falta alguna fecha o el resultado es negativo.
+- `mttr_seconds` = `resolved_at − created_at`; `null` mientras el incidente no esté `closed`.
+
+La media de los valores que no son `null` es lo que devuelve `GET /metrics`.
+
 Con autenticación activa (HU20), exige `Authorization: Bearer <token>`; si `AUTH_URL` no está
 configurada, se aplica el modo abierto de desarrollo y tests descrito en
 [`README.md`](README.md#autenticación-hu20).

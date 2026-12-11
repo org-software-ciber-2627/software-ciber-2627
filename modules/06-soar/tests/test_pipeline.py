@@ -28,7 +28,9 @@ FLAT_FIELDS = (
     "incident_id", "alert_id", "event_type", "severity", "priority",
     "source_ip", "status", "created_at", "resolved_at",
 )
-INCIDENT_FIELDS = ("id", "alert_key", "alert", "first_seen") + FLAT_FIELDS + ("applied_playbook", "automation", "responses")
+# HU17.2 (SB-82): métricas por incidente, añadidas al final del contrato congelado
+METRIC_FIELDS = ("mttd_seconds", "mttr_seconds")
+INCIDENT_FIELDS = ("id", "alert_key", "alert", "first_seen") + FLAT_FIELDS + METRIC_FIELDS + ("applied_playbook", "automation", "responses")
 def parse_utc(value):
     """Parsea una fecha ISO 8601; sustituye una "Z" final por "+00:00" (fromisoformat solo la acepta desde Python 3.11)."""
     return datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
@@ -237,6 +239,27 @@ class TestHttpApi(PipelineTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "closed")
         self.assertIsNotNone(body["resolved_at"])
+
+    def test_get_incidents_includes_per_incident_mttd_and_mttr(self):
+        # HU17.2 (SB-82): antes de cerrar hay MTTD pero no MTTR
+        incident = self.incident_view(self.incident_id)
+        alert_time = parse_utc(BRUTE_FORCE_ALERT["timestamp"])
+        created = parse_utc(incident["created_at"])
+        self.assertAlmostEqual(incident["mttd_seconds"], (created - alert_time).total_seconds(), places=3)
+        self.assertIsNone(incident["mttr_seconds"])
+
+        status, _ = self.request(
+            "POST", f"/incidents/{self.incident_id}/status",
+            {"status": "closed", "justification": "Revisado", "resolution_reason": "IP bloqueada",
+             "changed_by": "analista"},
+        )
+        self.assertEqual(status, 200)
+
+        incident = self.incident_view(self.incident_id)
+        resolved = parse_utc(incident["resolved_at"])
+        self.assertAlmostEqual(incident["mttr_seconds"], (resolved - created).total_seconds(), places=3)
+        _, metrics = self.request("GET", "/metrics")
+        self.assertAlmostEqual(metrics["mttr_seconds"], incident["mttr_seconds"], places=3)
 
     def test_invalid_transition_returns_400(self):
         status, body = self.request(

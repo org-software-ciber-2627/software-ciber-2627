@@ -31,6 +31,8 @@
     "status": "contained",
     "created_at": "2026-11-26T10:00:00.000000+00:00",
     "resolved_at": null,
+    "mttd_seconds": 2.0,
+    "mttr_seconds": null,
     "applied_playbook": "brute_force",
     "automation": {
       "automatable": true,
