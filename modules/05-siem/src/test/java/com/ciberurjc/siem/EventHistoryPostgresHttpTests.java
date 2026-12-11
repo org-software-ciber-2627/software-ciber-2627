@@ -59,6 +59,7 @@ class EventHistoryPostgresHttpTests {
 
     @AfterEach
     void removeOnlyOwnedRows() {
+        jdbc.sql("DELETE FROM alerts WHERE event_id LIKE :prefix").param("prefix", prefix + "%").update();
         jdbc.sql("DELETE FROM events WHERE event_id LIKE :prefix").param("prefix", prefix + "%").update();
     }
 
@@ -213,5 +214,176 @@ class EventHistoryPostgresHttpTests {
             }
         }
         assertEquals(1, page("/events").get("events").size());
+    }
+    @Test
+    void filtersHistoryAndPreservesFiltersInNext() throws Exception {
+
+        // Insertamos cuatro eventos de prueba
+        repository.save(event("a", "ids", "2026-12-01T10:00:00Z"));
+        repository.save(event("b", "ids", "2026-12-01T11:00:00Z"));
+        repository.save(event("c", "honeypot", "2026-12-01T11:00:00Z"));
+        repository.save(event("d", "ids", "2026-12-01T12:00:00Z"));
+
+        // Combinamos los cuatro filtros
+        String filters = "&source=ids&severity=low"
+                + "&from=2026-12-01T10:00:00Z"
+                + "&to=2026-12-01T12:00:00Z";
+
+        var first = page("/events?limit=1&offset=0" + filters);
+
+        // Comprobamos el primer resultado
+        assertEquals(1, first.get("events").size());
+        assertEquals(prefix + "b",
+                first.get("events").get(0).get("event_id").asText());
+
+        // Comprobamos que next conserva los filtros
+        String next = first.get("next").asText();
+
+        assertTrue(next.contains("source=ids"));
+        assertTrue(next.contains("severity=low"));
+        assertTrue(next.contains("from="));
+        assertTrue(next.contains("to="));
+        assertTrue(next.contains("offset=1"));
+
+        // Seguimos el enlace a la segunda pagina
+        var second = page(next);
+
+        assertEquals(1, second.get("events").size());
+        assertEquals(prefix + "a",
+                second.get("events").get(0).get("event_id").asText());
+
+        assertTrue(second.get("next").isNull());
+    }
+    @Test
+    void filtersIndividuallyAndTogether() throws Exception {
+
+        // Insertamos eventos con diferentes fuentes y severidades
+        var a = event("a", "ids", "2026-12-01T10:00:00Z");
+        var b = event("b", "honeypot", "2026-12-01T11:00:00Z");
+
+        var c = new Event(
+                prefix + "c",
+                "2026-12-01T12:00:00Z",
+                "ids",
+                "history_fixture",
+                "high",
+                "History fixture",
+                "High severity fixture",
+                java.util.Map.of()
+        );
+
+        repository.save(a);
+        repository.save(b);
+        repository.save(c);
+
+        // Filtramos solamente por fuente
+        var source = page("/events?source=ids");
+        assertEquals(2, source.get("events").size());
+
+        // Filtramos solamente por severidad
+        var severity = page("/events?severity=high");
+        assertEquals(1, severity.get("events").size());
+        assertEquals(c.event_id(),
+                severity.get("events").get(0).get("event_id").asText());
+
+        // Combinamos fuente y severidad mediante AND
+        var combined = page("/events?source=ids&severity=low");
+        assertEquals(1, combined.get("events").size());
+        assertEquals(a.event_id(),
+                combined.get("events").get(0).get("event_id").asText());
+
+        // Comprobamos una consulta sin coincidencias
+        var empty = page("/events?source=honeypot&severity=high");
+
+        assertTrue(empty.get("events").isEmpty());
+        assertTrue(empty.get("next").isNull());
+        assertTrue(empty.get("next_offset").isNull());
+
+        // Sin filtros deben seguir apareciendo los tres eventos
+        assertEquals(3, page("/events").get("events").size());
+    }
+    @Test
+    void filtersUsingIndependentTemporalBounds() throws Exception {
+
+        var a = event("a", "ids", "2026-12-01T10:00:00Z");
+        var b = event("b", "ids", "2026-12-01T11:00:00Z");
+        var c = event("c", "ids", "2026-12-01T12:00:00Z");
+
+        repository.save(a);
+        repository.save(b);
+        repository.save(c);
+
+        // From es inclusivo
+        var from = page("/events?from=2026-12-01T11:00:00Z");
+
+        assertEquals(2, from.get("events").size());
+        assertEquals(c.event_id(),
+                from.get("events").get(0).get("event_id").asText());
+        assertEquals(b.event_id(),
+                from.get("events").get(1).get("event_id").asText());
+
+        // To es exclusivo
+        var to = page("/events?to=2026-12-01T11:00:00Z");
+
+        assertEquals(1, to.get("events").size());
+        assertEquals(a.event_id(),
+                to.get("events").get(0).get("event_id").asText());
+    }
+    @Test
+    void rejectsInvalidFiltersWithoutChangingHistory() throws Exception {
+
+        var input = event("valid", "ids", "2026-12-01T10:00:00Z");
+        repository.save(input);
+
+        // Consultas invalidas
+        for (var suffix : List.of(
+                "?source=unknown",
+                "?severity=urgent",
+                "?source=ids&source=scanner",
+                "?severity=low&severity=high",
+                "?from=invalid",
+                "?to=2026-02-30T10:00:00Z",
+                "?from=2026-12-01T12:00:00Z&to=2026-12-01T10:00:00Z",
+                "?from=2026-12-01T10:00:00Z&to=2026-12-01T10:00:00Z",
+                "?source=ids%27%20OR%20%271%27%3D%271",
+                "?severity=low%27%20OR%20%271%27%3D%271"
+        )) {
+
+            var response = get("/events" + suffix);
+
+            assertEquals(400, response.statusCode(),
+                    suffix + response.body());
+
+            assertEquals("VALIDATION_ERROR",
+                    mapper.readTree(response.body())
+                            .get("error").get("code").asText());
+
+            assertEquals("no-store",
+                    response.headers()
+                            .firstValue("Cache-Control").orElseThrow());
+        }
+
+        // Comprobamos que ninguna consulta ha modificado los datos
+        assertEquals(1, page("/events").get("events").size());
+
+        assertEquals(input,
+                repository.findById(
+                        input.source(), input.event_id()
+                ).orElseThrow());
+    }
+
+    @Test
+    void usesExactBoundsAgainstStoredMicroseconds() throws Exception {
+        repository.save(event("before", "ids", "2026-12-01T10:00:00.123456Z"));
+        repository.save(event("after", "ids", "2026-12-01T10:00:00.123457Z"));
+        String boundary = "2026-12-01T10:00:00.123456001Z";
+
+        var lower = page("/events?from=" + boundary).get("events");
+        assertEquals(1, lower.size());
+        assertEquals(prefix + "after", lower.get(0).get("event_id").asText());
+
+        var upper = page("/events?to=" + boundary).get("events");
+        assertEquals(1, upper.size());
+        assertEquals(prefix + "before", upper.get(0).get("event_id").asText());
     }
 }

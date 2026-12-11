@@ -86,3 +86,50 @@ El runner genera `target/sem66/report.json` y JUnit deja sus resultados en `targ
 OFFSET no ofrece una instantánea entre peticiones: inserciones concurrentes pueden producir repeticiones u omisiones. El máximo de filas no limita bytes, y un offset grande puede ser costoso. El timeout de statement no incluye todos los tiempos de conexión, serialización o transferencia. La API no implementa IAM. Estas pruebas no acreditan integración real con G4 ni las futuras fuentes de HU20.
 
 Los resultados descritos corresponden a una ejecución local sobre la rama de histórico. No acreditan una ejecución en CI ni la compatibilidad de una versión integrada con otros cambios. Tras integrar nuevas funcionalidades, se deben repetir las comprobaciones pertinentes sobre la versión resultante.
+
+## HU11 / SEM-28 — Validación de filtros del histórico
+
+### Matriz de aceptación SEM-151
+
+| Criterio | Prueba principal | Resultado |
+| --- | --- | --- |
+| Filtros individuales y combinados | `filtersIndividuallyAndTogether` | Correcto |
+| Colección vacía sin coincidencias | `filtersIndividuallyAndTogether` | HTTP 200 y continuación nula |
+| Límites temporales independientes | `filtersUsingIndependentTemporalBounds` | Correcto |
+| Rangos inválidos, iguales e invertidos | `rejectsInvalidFiltersWithoutChangingHistory` | HTTP 400 |
+| Parámetros inválidos y repetidos | `rejectsInvalidFiltersWithoutChangingHistory` | HTTP 400 |
+| Intentos de inyección SQL | `rejectsInvalidFiltersWithoutChangingHistory` | Rechazados; datos intactos |
+| Paginación conservando filtros | `filtersHistoryAndPreservesFiltersInNext` | Correcto |
+| SQL parametrizado | `bindsAllFiltersAndPaginationInPreparedSql` | Valores enlazados mediante JDBC |
+| Compatibilidad sin filtros | `filtersIndividuallyAndTogether` y pruebas anteriores | Correcto |
+
+### Resultado de ejecución local — 05/12/2026
+
+Rama: `equipo-05-siem/SEM-150-filtros-historico`.
+
+Commit que recoge las pruebas: `9693296`.
+
+Ejecución realizada mediante `python scripts/test-storage.py`, utilizando PostgreSQL real en Docker.
+
+| Clase | Pruebas | Fallos | Errores | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| EventHistoryPostgresHttpTests | 10 | 0 | 0 | 0 |
+| EventHistoryJdbcTests | 4 | 0 | 0 | 0 |
+| EventHistoryQueryTests | 9 | 0 | 0 | 0 |
+| Total | 23 | 0 | 0 | 0 |
+
+El runner finalizó con código de salida 0.
+
+Los informes JUnit se encuentran en `target/surefire-reports/` y se adjuntan como evidencias de SEM-151.
+
+Para ejecutar el runner en Windows se aplicaron adaptaciones locales temporales relacionadas con `/dev/null`, Maven Wrapper y el ejecutable de Python. Estas adaptaciones no forman parte del commit.
+
+### Validación final SEM-152
+
+La validación final de SEM-152 se ha completado el 06/12/2026 sobre el commit `6a91a07` de la rama `equipo-05-siem/SEM-150-filtros-historico`.
+
+Se han ejecutado un total de 24 pruebas específicas del histórico, distribuidas en 11 pruebas HTTP con PostgreSQL real (EventHistoryPostgresHttpTests), 4 pruebas de consultas JDBC (EventHistoryJdbcTests) y 9 pruebas de validación de parámetros (EventHistoryQueryTests). Todas ellas se han superado correctamente, con 0 fallos, 0 errores y 0 pruebas omitidas.
+
+La regresión con PostgreSQL real y el verificador de contrato han finalizado correctamente, obteniendo un código de salida 0. Asimismo, tanto el [CI general #624](https://github.com/org-software-ciber-2627/software-ciber-2627/actions/runs/47691962547) como el [workflow específico SIEM storage](https://github.com/org-software-ciber-2627/software-ciber-2627/actions/runs/47692905557) han finalizado satisfactoriamente.
+
+Oliver ha realizado la revisión técnica del commit `6a91a07`, dando su visto bueno a la implementación y confirmando que los enlaces `next` conservan los filtros activos, que los límites temporales respetan la precisión de PostgreSQL y que ambos comportamientos quedan recogidos en el contrato.

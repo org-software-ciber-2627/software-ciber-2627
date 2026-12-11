@@ -43,6 +43,7 @@ public class FtpHoneypot {
     private static final Set<String> COMMANDS_ALLOWED_BEFORE_LOGIN =
             Set.of("USER", "PASS", "AUTH", "QUIT", "PROT", "PBSZ");
     static final String USUARIO_SESION = "honeypot.ftp.usuario";
+    private static final String CLAVE_SESION = "honeypot.ftp.clave-sesion";
     static final String IP_REAL = "honeypot.ftp.ipReal";
     private static final String CONEXION_REGISTRADA = "honeypot.ftp.conexionRegistrada";
     private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
@@ -178,6 +179,21 @@ public class FtpHoneypot {
             extends DefaultFtpHandler {
 
         @Override
+        public void sessionCreated(FtpIoSession session) throws Exception {
+            InetSocketAddress clientAddress = session.getFtpletSession().getClientAddress();
+            try {
+                FtpSession ftpSession = session.getFtpletSession();
+                String claveSesion = "ftp-" + System.identityHashCode(ftpSession);
+                ftpSession.setAttribute(CLAVE_SESION, claveSesion);
+                ftpEventService.registrarConexion(
+                        clientAddress.getAddress().getHostAddress(), claveSesion);
+            } catch (RuntimeException e) {
+                log.error("No se pudo registrar la conexion al servicio FTP", e);
+            }
+            super.sessionCreated(session);
+        }
+
+        @Override
         public void sessionClosed(FtpIoSession session) throws Exception {
             registrarConexion(session.getFtpletSession());
             super.sessionClosed(session);
@@ -217,6 +233,11 @@ public class FtpHoneypot {
     static String usuarioDeSesion(FtpSession session) {
         Object usuario = session.getAttribute(USUARIO_SESION);
         return usuario instanceof String ? (String) usuario : null;
+    }
+
+    private static String claveDeSesion(FtpSession session) {
+        Object clave = session.getAttribute(CLAVE_SESION);
+        return clave instanceof String ? (String) clave : null;
     }
 
     Ftplet createFtplet() {
@@ -268,6 +289,7 @@ public class FtpHoneypot {
                 // Contraseña: rechazar autenticación
                 if ("PASS".equals(command)) {
 
+                    ftpEventService.marcarCredencial(claveDeSesion(session));
                     session.write(
                             new DefaultFtpReply(
                                     530,
@@ -302,6 +324,11 @@ public class FtpHoneypot {
 
                 //al cerrar la conexión se olvida el USER guardado
                 session.removeAttribute(USUARIO_SESION);
+                String ip = ipCliente(session);
+                if (ip != null) {
+                    ftpEventService.registrarCierreSinCredenciales(
+                            ip, claveDeSesion(session));
+                }
                 return FtpletResult.DEFAULT;
             }
         };
