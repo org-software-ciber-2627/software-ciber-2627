@@ -89,4 +89,19 @@ Ante un 403, el cliente registra el fallo y **no reintenta**: repetir la petici�
 
 ## Estado
 
-Propuesta de G5 el 24/11/2026. G1 confirmado: `GET /auth/validate` devuelve `valid`, `user_id`, `username` y `role`, y el SIEM exige `username` y `role` (si faltan, 503). G7 confirmó los permisos del analista en su revisión. Pendiente de confirmar con G6 (uso de `svc-soar`). La implementación corresponde a SEM-142 y las pruebas a SEM-143.
+Propuesta de G5 el 24/11/2026, confirmada por los afectados:
+
+- G1: `GET /auth/validate` devuelve `valid`, `user_id`, `username` y `role`, y el SIEM exige `username` y `role` (si faltan, 503).
+- G6: el SOAR inicia sesión con `svc-soar` y solo consulta `GET /alerts` ([PR #120](https://github.com/org-software-ciber-2627/software-ciber-2627/pull/120)).
+- G7: el Dashboard usa una cuenta `analista` para alertas, detalle e histórico.
+
+Implementación y verificación:
+
+| Tarea | Resultado |
+| --- | --- |
+| SEM-142 · Implementación | [PR #118](https://github.com/org-software-ciber-2627/software-ciber-2627/pull/118): `RoleAuthorizationFilter`, `RoleAccessPolicy`, `SOURCE_MISMATCH` en `POST /events` y OpenAPI `0.5.0` |
+| SEM-143 · Pruebas | `RoleAccessPolicyTests` y `RoleAuthorizationHttpTests`: 160 tests, 0 fallos |
+| SEM-131 · Compose | Verificada sobre `a8aa4a4`; corrección de `Cache-Control: no-store` en `SOURCE_MISMATCH` (`37965e4`) |
+| SEM-144 · Servicios reales | SEM-135 sobre `integracion/sprint-3` en `b8959ef`: 35/35 casos de la matriz correctos con las cuentas reales de G1 |
+
+La autorización está integrada en `integracion/sprint-3`. Hasta que esa rama se fusione en `main`, la API de `main` sigue publicando el OpenAPI `0.3.0-sprint2`, sin autenticación ni autorización.
