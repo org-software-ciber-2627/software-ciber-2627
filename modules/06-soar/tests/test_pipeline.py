@@ -238,6 +238,19 @@ class TestHttpApi(PipelineTestCase):
         self.assertEqual(body["status"], "closed")
         self.assertIsNotNone(body["resolved_at"])
 
+    def test_change_status_response_masks_credential_and_username(self):
+        status, body = self.request(
+            "POST", f"/incidents/{self.incident_id}/status",
+            {"status": "closed", "justification": "Revisado", "resolution_reason": "IP bloqueada",
+             "changed_by": "analista"},
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["details"]["credential"], "***")
+        self.assertEqual(body["details"]["username"], "***")
+        self.assertNotIn("123456", json.dumps(body))
+        self.assertEqual(body["changed_by"], "analista")
+
     def test_invalid_transition_returns_400(self):
         status, body = self.request(
             "POST", f"/incidents/{self.incident_id}/status", {"status": "open", "justification": "Volver"}
