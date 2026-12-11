@@ -4,7 +4,7 @@
 - *Puerto:* `8003`
 
 ## Qué hace
-Tres servicios señuelo: un login web falso, un SSH falso y un FTP falso. Todos rechazan siempre el acceso. Cada intento se guarda en una base de datos H2 (IP, hora en UTC, servicio, usuario y contraseña o comando), se clasifica (fuerza bruta o credenciales por defecto) y se envía al SIEM del grupo 5.
+Tres servicios señuelo: un login web falso, un SSH falso y un FTP falso. Todos rechazan siempre el acceso. Cada intento se guarda en una base de datos H2 (IP, hora en UTC, servicio, usuario y contraseña o comando), se clasifica (fuerza bruta, credenciales por defecto o escaneo) y se envía al SIEM del grupo 5.
 
 ## Qué expone
 - `GET /login`: la página del login falso.
@@ -58,7 +58,7 @@ La página `/attempts` (ver y borrar intentos) solo existe arrancando con
 
 ## Estado
 - Hecho: login web, FTP y SSH señuelo (`HP-6`, `HP-2`), registro de intentos, envío al SIEM, detección de fuerza bruta (`HP-12`) y de credenciales por defecto (`HP-25`), aislamiento del contenedor (`HP-30`: puertos solo en local, sin root, red interna con el SIEM) y límites de peticiones y de recursos con resumen de rechazos (`HP-32`).
-- Sprint 3: conectar con el SIEM real en Docker (`HP-21`), enviar el resumen de rechazos (`HP-86`), bloquear la salida a internet (`HP-89`) y credenciales por defecto en el FTP (`HP-90`).
+- Sprint 3: conectar con el SIEM real en Docker (`HP-21`), enviar el resumen de rechazos (`HP-86`), bloquear la salida a internet (`HP-89`), credenciales por defecto en el FTP (`HP-90`) y detectar escaneos (`HP-13`).
 - **HP-21 (Hecho):** El honeypot envía los eventos al SIEM real (`http://siem:80/events`) mediante la configuración del `docker-compose.yml` global.
 ## Configuración de la detección de fuerza bruta
 
@@ -142,3 +142,6 @@ En el Sprint 3 el grupo 8 hará pentesting contra el honeypot.
 | HP-89 (HP-122) | Llega la IP real del atacante, no la del proxy | `IpRealWebTest`, `SshHoneypotServerProxyTest` y `FtpHoneypotProxyTest`; en Docker los logs muestran la puerta de enlace de `honeypot-publica` y no la IP del proxy | Integración y manual | Sí | Hecho |
 | HP-89 (HP-122) | Una cabecera PROXY que no es la primera línea no cambia la IP | `FtpHoneypotProxyTest`: `unaCabeceraProxyTardiaNoCambiaLaIp` | Unitaria | Sí | Hecho |
 | HP-89 (HP-123) | El honeypot aparece sano aunque tarde en arrancar | `docker compose up -d honeypot` y `docker compose ps`: `(healthy)` sin errores de dependencias | Manual | No | Hecho |
+| HP-13 | Una IP que toca 2 o más servicios en 5 minutos genera un evento `escaneo` | `DetectorEscaneoServiceTest`: `escaneoTcpSimuladoConSocketsJavaEnDosPuertosGeneraEvento` | Integración | Sí | Hecho |
+| HP-13 | Una conexión que se cierra sin credenciales cuenta como escaneo | `unaSolaConexionFTPSeGuardaYSeEnviaAlSiemComoEscaneo`, `unaSolaConexionSSHSinCredencialesSeGuardaComoEscaneo` y `cerrarFTPDespuesDeEnviarCredencialesNoGeneraEscaneoPorConexionUnica` | Integración | Sí | Hecho |
+| HP-13 | Detrás del proxy se usa la IP real del atacante, no la del proxy | `cierreSinCredencialesAceptaLaIpRealDistintaDeLaIpDelProxy` | Integración | Sí | Hecho |

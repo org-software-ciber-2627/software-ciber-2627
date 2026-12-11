@@ -70,13 +70,14 @@ class SiemSenderServiceTest {
         }
     }
 
-    // Contrato con el grupo 5: 400 y 507 no se reintentan
+    // 400, 500 y 507 no se reintentan
     @Test
     void siElSiemRechazaElEventoNoQuedaPendiente() throws Exception {
         try (SiemFalso siem = new SiemFalso()) {
-            siem.responderCon(400, 507);
+            siem.responderCon(400, 500, 507);
 
             assertEquals(400, sender(siem.url()).enviarEvento("{}", 4L));
+            assertEquals(500, sender(siem.url()).enviarEvento("{}", 7L));
             assertEquals(507, sender(siem.url()).enviarEvento("{}", 5L));
             verify(pendientes, never()).save(any(EventoPendiente.class));
         }
