@@ -294,7 +294,6 @@ contiene http://localhost:8007/SALUD-client.js "/api/salud/" && ok "salud: el JS
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8007/api/salud/identidad 2>/dev/null)" = "403" ] \
   && ok "salud: el proxy rechaza métodos distintos de GET (403)" || bad "salud: el proxy de salud deja pasar métodos distintos de GET"
 # Módulo no disponible: solo si esta ejecución arrancó los contenedores
-# Módulo no disponible: solo si esta ejecución arrancó los contenedores
 if [ "$ARRANCADO" = 1 ]; then
   (cd "$RAIZ" && docker compose --env-file "$ENVF" -p "$PROJ" stop identidad >/dev/null 2>&1)
   C=$(codigo http://localhost:8007/api/salud/identidad)
