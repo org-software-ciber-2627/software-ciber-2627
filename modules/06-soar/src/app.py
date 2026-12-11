@@ -130,6 +130,8 @@ EMPTY_INCIDENT_VIEW = {
     "status": None,
     "created_at": None,
     "resolved_at": None,
+    "mttd_seconds": None,
+    "mttr_seconds": None,
     "applied_playbook": None,
     "automation": None,
     "responses": [],
@@ -413,7 +415,8 @@ class SoarHandler(BaseHTTPRequestHandler):
         except STATUS_ERRORS as error:
             self.send_json(400, {"error": str(error)})
             return
-        self.send_json(200, {**incident.model_dump(mode="json"), "changed_by": changed_by})
+        # HU12.1: la respuesta del cambio de estado enmascara credential y username como GET /incidents
+        self.send_json(200, {**sanitize_alert(incident.model_dump(mode="json")), "changed_by": changed_by})
 
     def log_message(self, format: str, *args: Any) -> None:
         logger.info("%s - %s", self.address_string(), format % args)

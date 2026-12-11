@@ -120,6 +120,8 @@ publicado** para el grupo 7: los campos nunca se renombran ni se eliminan; como 
 | `status` | string | Sí | Estado del incidente (HU6): `open`, `in_progress`, `contained` o `closed` |
 | `created_at` | string ISO 8601 con zona | Sí | Creación del incidente normalizado |
 | `resolved_at` | string ISO 8601 con zona | Sí | Cierre del incidente; `null` mientras no esté `closed` |
+| `mttd_seconds` | número | Sí | HU17.2: MTTD de este incidente, `created_at − timestamp` de la alerta, en segundos (`null` si falta una fecha o sale negativo; ver `metrics.md`) |
+| `mttr_seconds` | número | Sí | HU17.2: MTTR de este incidente, `resolved_at − created_at`, en segundos; `null` mientras no esté `closed` |
 | `applied_playbook` | string | Sí | Playbook ejecutado sobre el incidente (ver la regla más abajo) |
 | `automation` | objeto | Sí | Decisión de HU13: `{"automatable": bool, "playbook": string o null, "reason": string}` |
 | `responses` | lista de objetos | No (lista vacía) | Respuestas ejecutadas (HU15), con el formato de `executed_response.md` |
@@ -180,6 +182,8 @@ negra simulada (HU19), así que el incidente pasa a `in_progress` y después a `
   "status": "contained",
   "created_at": "2026-11-04T19:44:51.322604+00:00",
   "resolved_at": null,
+  "mttd_seconds": 3719676.322604,
+  "mttr_seconds": null,
   "applied_playbook": "brute_force",
   "automation": {
     "automatable": true,
@@ -261,6 +265,8 @@ negra simulada (HU19), así que el incidente pasa a `in_progress` y después a `
   "status": "open",
   "created_at": "2026-11-04T19:44:51.314202+00:00",
   "resolved_at": null,
+  "mttd_seconds": 3719676.314202,
+  "mttr_seconds": null,
   "applied_playbook": null,
   "automation": {
     "automatable": false,

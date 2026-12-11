@@ -76,15 +76,19 @@ Son los de HU6 (ver `status.md`):
 
 `GET /incidents` devuelve `200` con una lista directa de incidentes (`[]` si no hay ninguno). Es el
 formato acordado con el Módulo 7 (Dashboard): los campos nunca se renombran ni se eliminan; como mucho
-se añaden. Cada elemento tiene exactamente estos 16 campos:
+se añaden. Cada elemento tiene exactamente estos 18 campos (los 16 congelados el 25/11 más las dos
+métricas por incidente de HU17.2, `SB-82`, añadidas el 11/12):
 
 `id`, `alert_key`, `alert`, `first_seen`, `incident_id`, `alert_id`, `event_type`, `severity`,
-`priority`, `source_ip`, `status`, `created_at`, `resolved_at`, `applied_playbook`, `automation` y
+`priority`, `source_ip`, `status`, `created_at`, `resolved_at`, `mttd_seconds`, `mttr_seconds`,
+`applied_playbook`, `automation` y
 `responses`.
 
 - `alert` es la alerta cruda del SIEM con `credential` y `username` enmascarados como `"***"` (HU12.1).
 - `status` toma uno de los estados de la sección 1: `open`, `in_progress`, `contained` o `closed`.
-- `tests/test_contract_incidents.py` comprueba estas 16 claves, sus tipos y el enmascarado.
+- `mttd_seconds` y `mttr_seconds` se calculan con las mismas fórmulas que `GET /metrics` (ver
+  `metrics.md`), pero para un solo incidente; valen `null` cuando no hay datos, nunca `0`.
+- `tests/test_contract_incidents.py` comprueba estas 18 claves, sus tipos y el enmascarado.
 
 El tipo, si admite `null` y el significado de cada campo, la regla de `applied_playbook` y los ejemplos
 están en [`contract/README.md`](README.md#get-incidents); hay respuestas reales en
