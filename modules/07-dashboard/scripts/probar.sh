@@ -288,7 +288,20 @@ elif [ "$SIN_MOCKS" = 1 ]; then
 else
   echo "  (mocks de SOAR y Escáner: no están en esta rama; se omiten)"
 fi
-
+# Salud de los módulos (proxy /api/salud/)
+contiene http://localhost:8007/SALUD-client.js "/api/salud/" && ok "salud: el JS consulta el proxy /api/salud/" || bad "salud: SALUD-client.js no apunta a /api/salud/"
+[ "$(codigo http://localhost:8007/api/salud/identidad)" = "200" ] && ok "salud: módulo disponible (identidad) responde 200" || bad "salud: /api/salud/identidad no responde 200"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8007/api/salud/identidad 2>/dev/null)" = "403" ] \
+  && ok "salud: el proxy rechaza métodos distintos de GET (403)" || bad "salud: el proxy de salud deja pasar métodos distintos de GET"
+# Módulo no disponible: solo si esta ejecución arrancó los contenedores
+if [ "$ARRANCADO" = 1 ]; then
+  (cd "$RAIZ" && docker compose --env-file "$ENVF" -p "$PROJ" stop identidad >/dev/null 2>&1)
+  C=$(codigo http://localhost:8007/api/salud/identidad)
+  case "$C" in 502|504) ok "salud: módulo no disponible (identidad parada) da $C" ;; *) bad "salud: con identidad parada el proxy da $C (esperaba 502 o 504)" ;; esac
+  # Se vuelve a levantar para que la prueba visual y el login funcionen
+  (cd "$RAIZ" && docker compose --env-file "$ENVF" -p "$PROJ" start identidad >/dev/null 2>&1)
+  for _ in $(seq 1 15); do curl -fs http://localhost:8001/health >/dev/null 2>&1 && break; sleep 2; done
+fi
 # --- 6. Resultado y prueba visual ---------------------------------------------------------------------
 echo
 if [ "$FAIL" = 0 ]; then printf '\033[32mTODO CORRECTO\033[0m\n'; else printf '\033[31mHAY FALLOS (arriba)\033[0m\n'; fi

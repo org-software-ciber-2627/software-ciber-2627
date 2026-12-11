@@ -124,6 +124,8 @@
             padding: 0;
             font: inherit;
         }
+        .up { background: #dcfce7; color: #15803d; }
+        .down { background: #fee2e2; color: #b91c1c; }
     </style>
     <style id="guard-style">
         body {
@@ -277,6 +279,17 @@
     </table>
     <div id="error-escaner" style="display:none;color:#b91c1c"></div>
     <script type="module" src="ESCANER-alert.js"></script>
+        <!-- estado de módulos (solo admin) -->
+    <section id="salud" style="display:none; margin-top:40px;">
+        <h2>Estado de los módulos</h2>
+        <table>
+            <thead>
+                <tr><th>Módulo</th><th>Estado</th><th>Última comprobación</th></tr>
+            </thead>
+            <tbody id="salud-body"></tbody>
+        </table>
+    </section>
+    <script type="module" src="SALUD-vista.js"></script>
 </body>
 
 </html>
