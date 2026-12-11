@@ -303,7 +303,7 @@ jobs:
             tests/mock-soar.test.js \
             tests/mock-scanner.test.js \
             tests/contrato-proveedores.test.js
-            
+
   contract-tests-identidad:
     name: contract-tests-identidad
     runs-on: ubuntu-latest
@@ -337,4 +337,3 @@ jobs:
       - name: Stop services
         if: always()
         run: docker compose down -v
-
