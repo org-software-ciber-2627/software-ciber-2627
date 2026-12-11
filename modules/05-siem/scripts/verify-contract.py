@@ -79,7 +79,10 @@ print("PASS: " + str(len(events)) + " event examples, alert fixtures, severity c
 
 history = api["paths"]["/events"]["get"]
 assert set(history["responses"]) == {"200", "400", "401", "403", "500", "503"}
-assert {parameter["name"] for parameter in history["parameters"]} == {"limit", "offset"}
+history_parameters = {parameter["name"]: parameter["schema"] for parameter in history["parameters"]}
+assert set(history_parameters) == {"limit", "offset", "source", "severity", "from", "to"}
+assert history_parameters["source"]["enum"] == schema["properties"]["source"]["enum"]
+assert history_parameters["severity"]["enum"] == schema["properties"]["severity"]["enum"]
 
 
 def resolve_local_refs(value):
@@ -109,7 +112,11 @@ def validate_history(status, body):
         link = urlsplit(body["next"])
         assert not link.scheme and not link.netloc and not link.fragment
         values = parse_qs(link.query, strict_parsing=True)
-        assert set(values) == {"limit", "offset"} and all(len(value) == 1 for value in values.values())
+        pagination = {"limit", "offset"}
+        assert pagination <= set(values) <= history_parameters.keys()
+        assert all(len(value) == 1 for value in values.values())
+        for name in set(values) - pagination:
+            Draft202012Validator(history_parameters[name], format_checker=FormatChecker()).validate(values[name][0])
         limit, offset = int(values["limit"][0]), int(values["offset"][0])
         assert 1 <= limit <= 500 and len(body["events"]) == limit
         assert offset == body["next_offset"]
@@ -154,6 +161,9 @@ invalid_pages = [
     {"events": [], "next_offset": 1, "next": "/events?limit=1&offset=1"},
     {**sample, "unexpected": True},
     {**sample, "next_offset": 2},
+    {**sample, "next": sample["next"] + "&source=ids"},
+    {**sample, "next": "/events?limit=1&offset=1&source=other"},
+    {**sample, "next": "/events?limit=1&offset=1&from=2026-10-29T12:00:00%2B01:00"},
     {**sample, "next": "https://untrusted.domain.local/events?limit=1&offset=1"},
     {**sample, "events": sample["events"] * 501},
     {**sample, "events": [{"event_id": "incomplete"}]},

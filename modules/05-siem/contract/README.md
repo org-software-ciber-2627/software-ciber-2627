@@ -1,6 +1,6 @@
-# Contrato SIEM · Sprint 2
+# Contrato SIEM · Sprint 3
 
-Especificación de la rama actual: ingesta persistente de HU8, histórico de HU10 y alertas reales. [openapi.json](openapi.json) es el contrato de referencia; [history-events.md](history-events.md) detalla navegación, errores y límites del histórico. No implementa autenticación ni autorización. La integración del Escáner se detalla en [scanner-events.md](scanner-events.md). La autenticación con Identidad (G1) se detalla en [identity-auth.md](identity-auth.md), ratificado con G1 el 20/11/2026.
+Especificación de la rama actual: ingesta persistente de HU8, histórico de HU10 y alertas reales. [openapi.json](openapi.json) es el contrato de referencia; [history-events.md](history-events.md) detalla navegación, errores y límites del histórico. Las operaciones del SIEM requieren autenticación mediante Identidad (G1) y autorización según los permisos definidos en roles-permissions.md, excepto GET /health.. La integración del Escáner se detalla en [scanner-events.md](scanner-events.md). La autenticación con Identidad (G1) se detalla en [identity-auth.md](identity-auth.md), ratificado con G1 el 20/11/2026.
 
 El [inventario de contratos de integración](integration-contracts.md) identifica versiones revisadas, ejemplos, discrepancias y acuerdos pendientes de SEM-123/SEM-116. Distingue el contrato vigente de las propuestas de identidad, permisos, filtros y despliegue del Sprint 3.
 
@@ -56,3 +56,17 @@ Cada alerta conserva todos los campos del evento y añade `alert_id`, `source_ip
 [scanner-events.md](scanner-events.md) especifica la recepción persistente del Escáner y el valor `info` en el catálogo común de eventos. Las bases existentes necesitan la migración 003. El catálogo público de alertas mantiene `low`, `medium`, `high` y `critical`; un evento informativo no genera una alerta automáticamente.
 
 Los ejemplos son datos simulados de laboratorio. El comportamiento de ingesta se detalla en [SEM-65](sem65-ingestion-proposal.md). La [matriz de pruebas del histórico](../docs/history-events-tests.md) identifica ejecución y límites. Las versiones históricas del contrato permanecen en Git.
+
+## Filtros del histórico — HU11
+
+`GET /events` admite los parámetros opcionales `source`, `severity`, `from` y `to`, combinables mediante AND, además de `limit` y `offset`.
+
+Ejemplo:
+
+`GET /events?source=ids&severity=high&limit=10&offset=0`
+
+El enlace `next` conserva los filtros activos. Las consultas sin filtros mantienen el comportamiento anterior.
+
+Los parámetros inválidos producen HTTP 400 con código `VALIDATION_ERROR`. Una consulta sin coincidencias devuelve HTTP 200 con una colección vacía.
+
+La semántica de los filtros y sus ejemplos se detallan en [history-events.md](history-events.md).
