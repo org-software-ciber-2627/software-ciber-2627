@@ -28,8 +28,8 @@ class SiemHttpIntegrationTests {
     @Autowired
     ObjectMapper mapper;
     @Autowired
-    AlertRepository alertRepository;
-    final HttpClient client = HttpClient.newHttpClient();
+    InMemoryAlertRepository alertRepository;
+    final HttpClient client = TestIdentity.authenticatedClient();
     String baseUrl;
 
     @BeforeEach

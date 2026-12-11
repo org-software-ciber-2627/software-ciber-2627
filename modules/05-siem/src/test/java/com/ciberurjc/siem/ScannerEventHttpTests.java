@@ -37,7 +37,7 @@ class ScannerEventHttpTests {
     @Autowired ObjectMapper mapper;
     @Autowired JdbcClient jdbc;
     @Autowired EventRepository repository;
-    final HttpClient client = HttpClient.newHttpClient();
+    final HttpClient client = TestIdentity.authenticatedClient();
     final String prefix = "sem95-" + UUID.randomUUID() + "-";
     String baseUrl;
 
@@ -53,6 +53,7 @@ class ScannerEventHttpTests {
 
     @AfterEach
     void removeOnlyOwnedRows() {
+        jdbc.sql("DELETE FROM alerts WHERE event_id LIKE :prefix").param("prefix", prefix + "%").update();
         jdbc.sql("DELETE FROM events WHERE event_id LIKE :prefix").param("prefix", prefix + "%").update();
     }
 
