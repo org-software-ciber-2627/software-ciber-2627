@@ -25,6 +25,8 @@ EXPECTED_INCIDENT_KEYS = {
     "status",
     "created_at",
     "resolved_at",
+    "mttd_seconds",
+    "mttr_seconds",
     "applied_playbook",
     "automation",
     "responses",
@@ -105,7 +107,7 @@ def test_contract_get_incidents_schema_types_and_privacy(tmp_path: Path, monkeyp
         assert len(payload) == 1
         item = payload[0]
 
-        # 1. Exactamente las 16 claves congeladas con Grupo 7
+        # 1. Exactamente las 18 claves congeladas con Grupo 7 (16 + las 2 métricas de HU17.2)
         assert set(item.keys()) == EXPECTED_INCIDENT_KEYS
 
         # 2. Tipos y formatos obligatorios
@@ -120,6 +122,8 @@ def test_contract_get_incidents_schema_types_and_privacy(tmp_path: Path, monkeyp
         assert isinstance(item["created_at"], str)
         _assert_iso_utc(item["created_at"])
         assert item["resolved_at"] is None
+        assert isinstance(item["mttd_seconds"], (int, float)) or item["mttd_seconds"] is None
+        assert item["mttr_seconds"] is None
         assert isinstance(item["responses"], list)
 
         # 3. Privacidad: datos sensibles enmascarados (primer nivel y anidados)

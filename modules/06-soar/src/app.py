@@ -130,6 +130,8 @@ EMPTY_INCIDENT_VIEW = {
     "status": None,
     "created_at": None,
     "resolved_at": None,
+    "mttd_seconds": None,
+    "mttr_seconds": None,
     "applied_playbook": None,
     "automation": None,
     "responses": [],
