@@ -1,4 +1,4 @@
-"""Módulo 1 · Identidad y secretos: servicio HTTP completo en un único fichero (contrato v1.4.0).
+"""Módulo 1 · Identidad y secretos: servicio HTTP completo en un único fichero (contrato v1.5.0).
 
 Sprint 1: GET /health, POST /auth/register (AAA-18), POST /auth/login (AAA-3) y emisión del
 token (AAA-19). Además incluye GET /auth/validate (adelanta AAA-20) y GET /secrets/{clave}
@@ -11,7 +11,8 @@ endpoint que la necesita responde 500 (pero /health sigue en 200 para no romper 
 Variables de entorno:
   JWT_SECRET_KEY      clave de firma del JWT (obligatoria para registro, login, validate, secrets)
   AES_KEY             clave AES-256 en base64 de 32 bytes aleatorios (obligatoria para /secrets)
-  DATABASE_URL        opcional; por defecto sqlite:///identidad.db
+  DATABASE_URL        opcional; por defecto sqlite:///identidad.db (en el compose, sqlite:////data/identidad.db
+                      sobre el volumen identidad-data, para que usuarios y tokens revocados sobrevivan a reinicios)
   TRUSTED_PROXY_HOPS  opcional; nº de proxies de confianza delante (0 = ninguno, por defecto)
   JWT_EXPIRES_SECONDS opcional; por defecto 1800 (30 minutos, como dice el contrato)
   IDS_URL             opcional; destino del envío de logs (por defecto http://ids/logs)
@@ -108,7 +109,7 @@ ROLES = ("admin", "analista", "servicio")
 DEFAULT_ROLE = "analista"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 CLAVE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-EVENTOS = ("login_ok", "login_failed", "invalid_user", "secret_read", "secret_denied", "limit_exceeded")
+EVENTOS = ("login_ok", "login_failed", "invalid_user", "secret_read", "secret_denied", "limit_exceeded", "secret_rotated", "secret_rotation_denied")
 
 IDS_URL   = os.environ.get("IDS_URL", "http://ids/logs")
 _LOG_HOST = "identidad"  # fijo: el contenido de raw_line debe ser idéntico en cada reintento
@@ -222,13 +223,25 @@ SECRETOS = (
 
 
 def seed():
-    """Crea cuentas y secretos solo si su variable de entorno está definida."""
+    """Crea o actualiza cuentas y secretos a partir de sus variables de entorno.
+
+    Con la base de datos en un volumen (AAA-106) los datos sobreviven a los reinicios, así que
+    el entorno manda: si una variable cambia, la cuenta o el secreto se actualiza al arrancar.
+    Una variable vacía o ausente no borra nada.
+    """
     for username, email, role, env_var in CUENTAS:
         password = os.environ.get(env_var)
-        if password and not User.query.filter_by(username=username).first():
+        if not password:
+            continue
+        user = User.query.filter_by(username=username).first()
+        if not user:
             user = User(username=username, email=email, role=role)
             user.set_password(password)
             db.session.add(user)
+            continue
+        if not user.check_password(password):
+            user.set_password(password)
+        user.role = role  # una cuenta sembrada siempre conserva su rol
 
     aes_key = app.config.get("AES_KEY")
     if aes_key:
@@ -237,9 +250,13 @@ def seed():
             existente = Secret.query.filter_by(clave=clave).first()
             if existente:
                 existente.dueno = dueno  # bases de datos anteriores a 1.4.0: asigna el dueño
-            elif valor:
+            if valor:
+                # Se vuelve a cifrar en cada arranque: recoge un valor nuevo del entorno o una AES_KEY rotada
                 enc, iv, tag = encrypt(valor, aes_key)
-                db.session.add(Secret(clave=clave, valor_encriptado=enc, iv=iv, tag=tag, dueno=dueno))
+                if existente:
+                    existente.valor_encriptado, existente.iv, existente.tag = enc, iv, tag
+                else:
+                    db.session.add(Secret(clave=clave, valor_encriptado=enc, iv=iv, tag=tag, dueno=dueno))
 
     db.session.commit()
 
@@ -310,7 +327,7 @@ def _format_raw_line(log):
     elif log.event_type == "limit_exceeded":
         message = f"authentication attempts exceeded from {ip}{port_part}"
     else:
-        # secret_read, secret_denied: sin equivalente OpenSSH → mensaje informativo genérico
+        # secret_read, secret_denied, secret_rotated, secret_rotation_denied: sin equivalente OpenSSH → mensaje informativo genérico
         # Todo valor que pueda venir del usuario se sanea (la clave de un secreto denegado llega
         # sin validar): sin espacios ni saltos de línea no puede fabricar una línea de login falsa.
         parts = [f"event={_sanitize_log_field(log.event_type)}", f"result={_sanitize_log_field(log.result)}"]
@@ -668,6 +685,38 @@ def leer_secreto(clave):
     respuesta = jsonify(clave=clave, valor=valor)
     respuesta.headers["Cache-Control"] = "no-store"  # contrato: nunca en caché
     return respuesta
+
+@app.put("/secrets/<clave>")
+def rotar_secreto(clave):
+    claims, err = check_auth(required_roles=["admin"])
+    if err:
+        # solo se audita si hay token válido (403); sin token (401) no sabemos quién es
+        if err[1] == 403:
+            registrar_evento("secret_rotation_denied", "fail", username=get_jwt().get("sub"),
+                             role=get_jwt().get("role"), clave=clave[:100])
+        return jsonify(error=err[0]), err[1]
+    if not CLAVE_RE.match(clave):
+        return jsonify(error="Clave no válida"), 400
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="El cuerpo debe ser un JSON con el campo valor"), 400
+    valor = data.get("valor")
+    if not (isinstance(valor, str) and valor):
+        return jsonify(error="Falta el campo valor o está vacío"), 400
+    secret = Secret.query.filter_by(clave=clave).first()
+    if not secret:
+        registrar_evento("secret_rotation_denied", "fail", username=claims["sub"],
+                         role=claims.get("role"), clave=clave)
+        return jsonify(error="No se encontró un secreto para esa clave"), 404
+    # encrypt genera un nonce (iv) nuevo en cada llamada
+    enc, iv, tag = encrypt(valor, get_aes_key())
+    secret.valor_encriptado = enc
+    secret.iv = iv
+    secret.tag = tag
+    db.session.commit()
+    registrar_evento("secret_rotated", "ok", username=claims["sub"],
+                     role=claims.get("role"), clave=clave)
+    return jsonify(clave=clave, message="Secreto rotado"), 200
 
 
 # ── Salud y errores ───────────────────────────────────────────────────────────

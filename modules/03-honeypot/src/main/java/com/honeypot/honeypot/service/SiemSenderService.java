@@ -179,10 +179,10 @@ public class SiemSenderService {
         return statusCode == 200 || statusCode == 201;
     }
 
-    // Se reintenta si el SIEM no responde, falla él (excepto 507) o rechaza el token tras renovarlo (401).
-    // Los demás 4xx (400, 409...) son rechazos definitivos y con 507 el SIEM ya guardó el evento.
+    // Se reintenta si el SIEM no contesta, da 401 o falla él.
+    // El 500 y el 507 no: con el 500 reintentar no sirve y con el 507 ya lo ha guardado.
     public static boolean hayQueReintentar(int statusCode) {
-        return statusCode == -1 || statusCode == 401 || (statusCode >= 500 && statusCode != 507);
+        return statusCode == -1 || statusCode == 401 || (statusCode > 500 && statusCode != 507);
     }
 
     private void guardarPendiente(String jsonPayload, Long attemptId) {
