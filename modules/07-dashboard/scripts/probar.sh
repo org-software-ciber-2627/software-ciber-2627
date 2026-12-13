@@ -134,14 +134,39 @@ contiene() { local cuerpo; cuerpo="$(curl -fs "$1" 2>/dev/null)" && grep -q -- "
 # codigo URL -> código HTTP de la respuesta (200, 404...). 000 si no hay conexión.
 codigo() { curl -s -o /dev/null -w '%{http_code}' "$1" 2>/dev/null; }
 
+# Peticiones con el token de Identidad (cabecera Authorization: Bearer). TOKEN se rellena con obtener_token.
+TOKEN=""
+codigo_auth()    { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$1" 2>/dev/null; }
+contiene_auth()  { local cuerpo; cuerpo="$(curl -s -H "Authorization: Bearer $TOKEN" "$1" 2>/dev/null)" && grep -q -- "$2" <<<"$cuerpo"; }
+aviso() { printf '  \033[33mAVISO\033[0m %s\n' "$1"; }
+
+# obtener_token -> pide un token a Identidad a través del proxy del Dashboard con el usuario admin.
+# No imprime la contraseña ni el token.
+obtener_token() {
+  [ -n "$ADMIN_PASSWORD_PRUEBA" ] || return 1
+  local cuerpo
+  cuerpo="$(curl -s -X POST -H 'Content-Type: application/json' \
+    --data "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD_PRUEBA\"}" \
+    http://localhost:8007/api/identidad/auth/login 2>/dev/null)" || return 1
+  TOKEN="$(sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' <<<"$cuerpo")"
+  [ -n "$TOKEN" ]
+}
+
 # --- 2. Variables de entorno -----------------------------------------------------------
 # docker compose lee las URLs de los módulos de un fichero de variables. Partimos de .env.example.
-grep -v '^SIEM_DB_PASSWORD=' "$RAIZ/.env.example" > "$ENVF"
+grep -v -e '^SIEM_DB_PASSWORD=' -e '^ADMIN_PASSWORD=' "$RAIZ/.env.example" > "$ENVF"
 # El compose exige SIEM_DB_PASSWORD (contraseña de PostgreSQL del SIEM). Se usa la de la terminal si
 # existe y, si no, una de usar y tirar que solo vive en esta copia temporal. Como "parar_todo" borra los
 # volúmenes de este proyecto, la base de datos no sobrevive con una contraseña que ya no se conoce.
 SIEM_DB_PASSWORD_PRUEBA="${SIEM_DB_PASSWORD:-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
 printf 'SIEM_DB_PASSWORD=%s\n' "$SIEM_DB_PASSWORD_PRUEBA" >> "$ENVF"
+
+# SIEM y Escáner exigen token de Identidad en sus GET. Para probar el proxy con token, Identidad necesita
+# la contraseña de "admin": se usa la de la terminal (ADMIN_PASSWORD) si existe y, si no, una de usar y
+# tirar que solo vive en esta copia temporal. Con -c (prueba ya levantada) solo sirve la de la terminal.
+ADMIN_PASSWORD_PRUEBA="${ADMIN_PASSWORD:-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+printf 'ADMIN_PASSWORD=%s\n' "$ADMIN_PASSWORD_PRUEBA" >> "$ENVF"
+[ "$SOLO_COMPROBAR" = 1 ] && ADMIN_PASSWORD_PRUEBA="${ADMIN_PASSWORD:-}"
 
 # --- Modo -p: parar lo que dejó -m y salir ---------------------------------------------------------
 if [ "$PARAR" = 1 ]; then
@@ -244,9 +269,22 @@ contiene http://localhost:8007/SIEM-alert.js "hora-actualizacion" && ok "dashboa
 # (SIEM-client.js), así que se comprueba que el JS apunta al proxy, que el proxy llega al SIEM y que solo
 # deja pasar GET. No se cuenta el número de alertas: depende de lo que tenga el SIEM en ese momento.
 contiene http://localhost:8007/SIEM-client.js "/api/siem/alerts" && ok "dashboard: el JS pide las alertas al proxy /api/siem/alerts" || bad "dashboard: SIEM-client.js no apunta a /api/siem/alerts"
-[ "$(codigo http://localhost:8007/api/siem/alerts)" = "200" ] && contiene http://localhost:8007/api/siem/alerts '"alerts"' \
-  && ok "dashboard: el proxy /api/siem/alerts llega al SIEM (200 con {\"alerts\": [...]})" \
-  || bad "dashboard: /api/siem/alerts no responde 200 con alertas (¿SIEM caído o proxy mal configurado? 502 = SIEM no alcanzable)"
+# Sin token, el SIEM debe responder 401 (la autenticación no se puede saltar a través del proxy).
+[ "$(codigo http://localhost:8007/api/siem/alerts)" = "401" ] \
+  && ok "dashboard: /api/siem/alerts sin token responde 401" \
+  || bad "dashboard: /api/siem/alerts sin token no responde 401"
+if obtener_token; then
+  ok "identidad: login de admin a través del proxy /api/identidad/auth/login"
+  [ "$(codigo_auth http://localhost:8007/api/siem/alerts)" = "200" ] && contiene_auth http://localhost:8007/api/siem/alerts '"alerts"' \
+    && ok "dashboard: el proxy /api/siem/alerts llega al SIEM con token (200 con {\"alerts\": [...]})" \
+    || bad "dashboard: /api/siem/alerts con token no responde 200 con alertas (¿SIEM caído o proxy mal configurado? 502 = SIEM no alcanzable)"
+else
+  if [ "$SOLO_COMPROBAR" = 1 ] && [ -z "$ADMIN_PASSWORD_PRUEBA" ]; then
+    aviso "sin ADMIN_PASSWORD en la terminal: se omiten las comprobaciones con token (export ADMIN_PASSWORD=... para hacerlas)"
+  else
+    bad "identidad: el login de admin por el proxy no devuelve token (¿Identidad caída o ADMIN_PASSWORD distinta?)"
+  fi
+fi
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8007/api/siem/alerts 2>/dev/null)" = "403" ] \
   && ok "dashboard: el proxy rechaza métodos distintos de GET (403)" \
   || bad "dashboard: el proxy deja pasar métodos distintos de GET (revisar limit_except en default.conf)"
@@ -254,10 +292,15 @@ contiene http://localhost:8007/SIEM-client.js "/api/siem/alerts" && ok "dashboar
 # Higiene: el Dockerfile solo debe publicar el mock del SIEM, no el código de los mocks de Python.
 # Proxy hacia el Escáner real (nginx reenvía /api/escaner/ a escaner:80). Solo GET.
 contiene http://localhost:8007/ESCANER-client.js "/api/escaner/scans" && ok "dashboard: el JS pide los escaneos al proxy /api/escaner/scans" || bad "dashboard: ESCANER-client.js no apunta a /api/escaner/scans"
-[ "$(codigo http://localhost:8007/api/escaner/scans)" = "200" ] && ok "dashboard: el proxy llega a GET /scans del Escáner real" || bad "dashboard: /api/escaner/scans no responde 200 (502 = Escáner no alcanzable)"
-curl -s http://localhost:8007/api/escaner/scans/no-existe/report | grep -q SCAN_NOT_FOUND \
-  && ok "dashboard: el informe de un escaneo inexistente devuelve SCAN_NOT_FOUND" \
-  || bad "dashboard: el informe del Escáner no cumple el contrato (404 con SCAN_NOT_FOUND)"
+[ "$(codigo http://localhost:8007/api/escaner/scans)" = "401" ] \
+  && ok "dashboard: /api/escaner/scans sin token responde 401" \
+  || bad "dashboard: /api/escaner/scans sin token no responde 401"
+if [ -n "$TOKEN" ]; then
+  [ "$(codigo_auth http://localhost:8007/api/escaner/scans)" = "200" ] && ok "dashboard: el proxy llega a GET /scans del Escáner real con token" || bad "dashboard: /api/escaner/scans con token no responde 200 (502 = Escáner no alcanzable)"
+  [ "$(codigo_auth http://localhost:8007/api/escaner/scans/no-existe/report)" = "404" ] && contiene_auth http://localhost:8007/api/escaner/scans/no-existe/report SCAN_NOT_FOUND \
+    && ok "dashboard: el informe de un escaneo inexistente devuelve 404 con SCAN_NOT_FOUND" \
+    || bad "dashboard: el informe del Escáner no cumple el contrato (404 con SCAN_NOT_FOUND)"
+fi
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8007/api/escaner/scans 2>/dev/null)" = "403" ] \
   && ok "dashboard: el proxy del Escáner rechaza métodos distintos de GET (403)" \
   || bad "dashboard: el proxy del Escáner deja pasar métodos distintos de GET"
