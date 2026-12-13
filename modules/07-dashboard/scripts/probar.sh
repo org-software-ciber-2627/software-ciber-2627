@@ -291,6 +291,8 @@ fi
 # Salud de los módulos (proxy /api/salud/)
 contiene http://localhost:8007/SALUD-client.js "/api/salud/" && ok "salud: el JS consulta el proxy /api/salud/" || bad "salud: SALUD-client.js no apunta a /api/salud/"
 [ "$(codigo http://localhost:8007/api/salud/identidad)" = "200" ] && ok "salud: módulo disponible (identidad) responde 200" || bad "salud: /api/salud/identidad no responde 200"
+H=$(codigo http://localhost:8007/api/salud/honeypot)
+if [ "$H" = "200" ]; then ok "salud: módulo disponible (honeypot) responde 200"; else printf '  \033[33mAVISO\033[0m salud: /api/salud/honeypot da %s (esperaba 200; el Dashboard no alcanza al Honeypot, pendiente de tarjeta)\n' "$H"; fi
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8007/api/salud/identidad 2>/dev/null)" = "403" ] \
   && ok "salud: el proxy rechaza métodos distintos de GET (403)" || bad "salud: el proxy de salud deja pasar métodos distintos de GET"
 # Módulo no disponible: solo si esta ejecución arrancó los contenedores

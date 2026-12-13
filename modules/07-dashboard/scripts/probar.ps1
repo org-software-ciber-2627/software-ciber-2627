@@ -340,6 +340,8 @@ try {
     # Salud de los modulos (proxy /api/salud/)
     if ((Get-Text 'http://localhost:8007/SALUD-client.js') -match '/api/salud/') { Ok 'salud: el JS consulta el proxy /api/salud/' } else { Bad 'salud: SALUD-client.js no apunta a /api/salud/' }
     if ((Get-Code 'http://localhost:8007/api/salud/identidad') -eq 200) { Ok 'salud: modulo disponible (identidad) responde 200' } else { Bad 'salud: /api/salud/identidad no responde 200' }
+    $h = Get-Code 'http://localhost:8007/api/salud/honeypot'
+    if ($h -eq 200) { Ok 'salud: modulo disponible (honeypot) responde 200' } else { Write-Host "  AVISO salud: /api/salud/honeypot da $h (esperaba 200; el Dashboard no alcanza al Honeypot, pendiente de tarjeta)" -ForegroundColor Yellow }
     if ((Get-Code 'http://localhost:8007/api/salud/identidad' 'Post') -eq 403) { Ok 'salud: el proxy rechaza metodos distintos de GET (403)' } else { Bad 'salud: el proxy de salud deja pasar metodos distintos de GET' }
         # Modulo no disponible: solo si esta ejecucion arranco los contenedores
     if ($script:Arrancado) {
