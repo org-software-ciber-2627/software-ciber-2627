@@ -22,6 +22,7 @@ import re
 import secrets
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -77,6 +78,15 @@ def error_code(body):
     if isinstance(body, dict) and isinstance(body.get("error"), dict):
         return body["error"].get("code")
     return None
+
+
+def valid_alert_list(body):
+    """True si el cuerpo cumple AlertsResponse (openapi.json): {"alerts": [...]} y cada
+    alerta es un objeto con alert_id de tipo texto no vacío. Una lista vacía es válida."""
+    if not isinstance(body, dict) or not isinstance(body.get("alerts"), list):
+        return False
+    return all(isinstance(a, dict) and isinstance(a.get("alert_id"), str)
+               and a["alert_id"].strip() for a in body["alerts"])
 
 
 def login(username, password):
@@ -162,11 +172,13 @@ def main():
         check("(sin token)", f"{method} {path}", 401, "UNAUTHENTICATED", s, b)
 
     # 2. Productores
+    producer_tokens = {}  # se reutilizan en el paso 3 (un solo login por cuenta)
     for account, var, source, example in PRODUCERS:
         token, reason = login(account, env.get(var))
         if token is None:
             omit(account, reason, 4)
             continue
+        producer_tokens[account] = token
         ev = event(example, source)
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
         check(account, f"POST /events (source={source})", 200, None, s, b)
@@ -188,7 +200,8 @@ def main():
     # 3. Consumidor SOAR
     token, reason = login("svc-soar", env.get("SERVICE_PASSWORD_SOAR"))
     if token is None:
-        omit("svc-soar", reason, 3)
+        omit("svc-soar", reason, 4)
+        omit("svc-honeypot", "sin alert_id: svc-soar no pudo iniciar sesión", 1)
     else:
         ev = event("grupo_2_ids_ejemplo_propuesto.json", "soar")
         s, b, _ = call(f"{SIEM}/events", "POST", token, ev)
@@ -198,6 +211,40 @@ def main():
         check("svc-soar", "GET /events", 403, "FORBIDDEN", s, b)
         s, b, _ = call(f"{SIEM}/alerts", token=token)
         check("svc-soar", "GET /alerts", 200, None, s, b)
+
+        # El listado debe cumplir AlertsResponse: si no, GET /alerts cuenta como fallo
+        # aunque el código sea 200, y el detalle no se prueba con datos dudosos.
+        listing_ok = s == 200 and valid_alert_list(b)
+        if s == 200 and not listing_ok:
+            rows[-1] = rows[-1][:3] + ("200, listado no cumple AlertsResponse", False)
+            print("MAL svc-soar GET /alerts no devuelve {\"alerts\": [...]} "
+                  "con alert_id de tipo texto")
+
+        # Detalle por alert_id (criterio de roles-permissions.md): se usa una alerta
+        # real, preferiblemente generada por un evento aceptado en este recorrido,
+        # para que el 403 del productor no pueda confundirse con un 404.
+        alerts = b["alerts"] if listing_ok else []
+        own = [a for a in alerts if a.get("event_id") in accepted]
+        alert_id = (own or alerts or [{}])[0].get("alert_id")
+        if not listing_ok:
+            omit("svc-soar", "GET /alerts no devolvió un listado válido", 1)
+            omit("svc-honeypot", "sin alert_id válido para probar el detalle", 1)
+        elif not alert_id:
+            omit("svc-soar", "GET /alerts no devolvió ninguna alerta", 1)
+            omit("svc-honeypot", "sin alert_id para probar el detalle", 1)
+        else:
+            detail = f"{SIEM}/alerts/{urllib.parse.quote(alert_id, safe='')}"
+            s, b, _ = call(detail, token=token)
+            check("svc-soar", "GET /alerts/{id}", 200, None, s, b)
+            if s == 200 and (not isinstance(b, dict) or b.get("alert_id") != alert_id):
+                rows[-1] = rows[-1][:3] + ("200, alert_id distinto", False)
+                print(f"MAL svc-soar GET /alerts/{{id}} devolvió otra alerta")
+            hp_token = producer_tokens.get("svc-honeypot")
+            if hp_token is None:
+                omit("svc-honeypot", "no pudo iniciar sesión en el paso 2", 1)
+            else:
+                s, b, _ = call(detail, token=hp_token)
+                check("svc-honeypot", "GET /alerts/{id}", 403, "FORBIDDEN", s, b)
 
     # 4. Cuenta transitoria `servicio`: no tiene permisos en el SIEM
     token, reason = login("servicio", env.get("SERVICE_PASSWORD"))
