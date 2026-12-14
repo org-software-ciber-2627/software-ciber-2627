@@ -608,6 +608,197 @@ class TestSecretosPorModulo(BaseTest):  # contrato 1.4.0: cada cuenta solo lee l
         self.assertEqual(self.leer("svc-siem").status_code, 200)
 
 
+class TestRotacion(BaseTest):  # AAA-119: PUT /secrets/{clave} (contrato 1.5.0)
+    VIEJO = "valor-antiguo-del-secreto"
+    NUEVO = "valor-nuevo-del-secreto"
+
+    def setUp(self):
+        super().setUp()
+        enc, iv, tag = encrypt(self.VIEJO, self.aes_key)
+        with app.app_context():
+            db.session.add(Secret(clave="siem_db_password", valor_encriptado=enc, iv=iv, tag=tag, dueno="svc-siem"))
+            db.session.commit()
+        self.crear_usuario("cuenta.admin", "admin")
+        self.crear_usuario("svc-siem", "servicio")
+        self.crear_usuario("cuenta.analista", "analista")
+
+    def rotar(self, clave="siem_db_password", cuerpo=None, usuario=None):
+        """PUT /secrets/{clave}. Sin usuario, la petición va sin token."""
+        cabeceras = self.con_token(self.token_de(usuario)) if usuario else {}
+        return self.client.put(f"/secrets/{clave}", json=cuerpo, headers=cabeceras)
+
+    def leer_como_siem(self):
+        """GET /secrets/siem_db_password con la cuenta dueña, para ver qué valor hay guardado."""
+        return self.client.get("/secrets/siem_db_password", headers=self.con_token(self.token_de("svc-siem")))
+
+    def ultimo_evento(self):
+        with app.app_context():
+            return app_module.AuditLog.query.order_by(app_module.AuditLog.id.desc()).first()
+
+    def test_1_el_admin_rota_y_no_recibe_el_valor(self):
+        r = self.rotar(cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json(), {"clave": "siem_db_password", "message": "Secreto rotado"})
+        self.assertNotIn(self.NUEVO, r.get_data(as_text=True))
+
+    def test_2_tras_rotar_el_dueno_lee_el_valor_nuevo(self):
+        self.rotar(cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        r = self.leer_como_siem()
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["valor"], self.NUEVO)
+
+    def test_3_rotar_usa_un_iv_nuevo_y_no_cambia_el_dueno(self):
+        with app.app_context():
+            iv_antes = Secret.query.filter_by(clave="siem_db_password").first().iv
+        self.rotar(cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        with app.app_context():
+            fila = Secret.query.filter_by(clave="siem_db_password").first()
+            self.assertNotEqual(fila.iv, iv_antes)
+            self.assertEqual(fila.dueno, "svc-siem")
+            self.assertNotIn(self.NUEVO, fila.valor_encriptado) 
+
+    def test_4_sin_token_401_y_el_secreto_no_cambia(self):
+        r = self.rotar(cuerpo={"valor": self.NUEVO})
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("error", r.get_json())
+        self.assertEqual(self.leer_como_siem().get_json()["valor"], self.VIEJO)
+
+    def test_5_analista_y_servicio_reciben_403_y_el_secreto_no_cambia(self):
+        for usuario in ("cuenta.analista", "svc-siem"):
+            with self.subTest(usuario=usuario):
+                r = self.rotar(cuerpo={"valor": self.NUEVO}, usuario=usuario)
+                self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.leer_como_siem().get_json()["valor"], self.VIEJO)
+
+    def test_6_clave_inexistente_404_y_no_crea_el_secreto(self):
+        r = self.rotar(clave="no_existe", cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        self.assertEqual(r.status_code, 404)
+        with app.app_context():
+            self.assertIsNone(Secret.query.filter_by(clave="no_existe").first())
+
+    def test_7_cuerpo_o_clave_no_validos_400(self):
+        casos = [
+            ("siem_db_password", {}),                 
+            ("siem_db_password", {"valor": ""}),      
+            ("siem_db_password", {"valor": 123}),     
+            ("a$b", {"valor": self.NUEVO}),           
+        ]
+        for clave, cuerpo in casos:
+            with self.subTest(clave=clave, cuerpo=cuerpo):
+                self.assertEqual(self.rotar(clave=clave, cuerpo=cuerpo, usuario="cuenta.admin").status_code, 400)
+        token = self.token_de("cuenta.admin")
+        r = self.client.put("/secrets/siem_db_password", data="no es json",
+                            content_type="text/plain", headers=self.con_token(token))
+        self.assertEqual(r.status_code, 400) 
+        self.assertEqual(self.leer_como_siem().get_json()["valor"], self.VIEJO)
+
+    def test_8_la_rotacion_se_audita_como_secret_rotated_sin_el_valor(self):
+        self.rotar(cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        evento = self.ultimo_evento()
+        self.assertEqual(evento.event_type, "secret_rotated")
+        self.assertEqual(evento.result, "ok")
+        self.assertEqual(evento.username, "cuenta.admin")
+        self.assertEqual(evento.clave, "siem_db_password")
+        self.assertNotIn(self.NUEVO, str(evento.to_dict()))
+        self.assertNotIn(self.NUEVO, app_module._format_raw_line(evento))
+
+    def test_9_el_403_y_el_404_se_auditan_como_secret_rotation_denied(self):
+        self.rotar(cuerpo={"valor": self.NUEVO}, usuario="cuenta.analista")
+        evento = self.ultimo_evento()
+        self.assertEqual((evento.event_type, evento.username), ("secret_rotation_denied", "cuenta.analista"))
+        self.rotar(clave="no_existe", cuerpo={"valor": self.NUEVO}, usuario="cuenta.admin")
+        evento = self.ultimo_evento()
+        self.assertEqual((evento.event_type, evento.username, evento.clave),
+                         ("secret_rotation_denied", "cuenta.admin", "no_existe"))
+
+    def test_10_el_401_no_se_audita(self):
+        self.rotar(cuerpo={"valor": self.NUEVO})
+        with app.app_context():
+            self.assertEqual(app_module.AuditLog.query.filter(
+                app_module.AuditLog.event_type.like("secret_rotat%")).count(), 0)
+
+
+class TestPersistenciaYResiembra(BaseTest):  # AAA-106: con volumen, el .env manda en cada arranque
+    def sembrar(self):
+        with app.app_context():
+            app_module.seed()
+
+    def token(self, usuario, clave):
+        return self.login(username=usuario, password=clave).get_json()["token"]
+
+    def test_1_si_cambia_la_contrasena_en_el_entorno_la_cuenta_se_actualiza(self):
+        antigua, nueva = secrets.token_hex(8), secrets.token_hex(8)
+        os.environ["SERVICE_PASSWORD_IDS"] = antigua
+        self.sembrar()
+        os.environ["SERVICE_PASSWORD_IDS"] = nueva
+        self.sembrar()
+        self.assertEqual(self.login(username="svc-ids", password=nueva).status_code, 200)
+        self.assertEqual(self.login(username="svc-ids", password=antigua).status_code, 401)
+        self.assertEqual(self.contar_usuarios(), 1)
+
+    def test_2_con_la_misma_contrasena_no_se_reescribe_el_hash(self):
+        os.environ["SERVICE_PASSWORD_IDS"] = secrets.token_hex(8)
+        self.sembrar()
+        with app.app_context():
+            antes = User.query.filter_by(username="svc-ids").first().password_hash
+        self.sembrar()
+        with app.app_context():
+            self.assertEqual(User.query.filter_by(username="svc-ids").first().password_hash, antes)
+
+    def test_3_quitar_la_variable_no_borra_la_cuenta(self):
+        clave = secrets.token_hex(8)
+        os.environ["SERVICE_PASSWORD_IDS"] = clave
+        self.sembrar()
+        os.environ.pop("SERVICE_PASSWORD_IDS")
+        self.sembrar()
+        self.assertEqual(self.login(username="svc-ids", password=clave).status_code, 200)
+
+    def test_4_una_cuenta_sembrada_recupera_su_rol(self):
+        os.environ["SERVICE_PASSWORD_IDS"] = secrets.token_hex(8)
+        self.sembrar()
+        with app.app_context():
+            User.query.filter_by(username="svc-ids").first().role = "admin"
+            db.session.commit()
+        self.sembrar()
+        with app.app_context():
+            self.assertEqual(User.query.filter_by(username="svc-ids").first().role, "servicio")
+
+    def test_5_si_cambia_el_valor_de_un_secreto_se_sirve_el_nuevo(self):
+        clave = secrets.token_hex(8)
+        os.environ["SERVICE_PASSWORD_SIEM"] = clave
+        os.environ["SECRET_SIEM_DB_PASSWORD"] = "valor-antiguo"
+        self.sembrar()
+        os.environ["SECRET_SIEM_DB_PASSWORD"] = "valor-nuevo"
+        self.sembrar()
+        r = self.client.get("/secrets/siem_db_password", headers=self.con_token(self.token("svc-siem", clave)))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["valor"], "valor-nuevo")
+        with app.app_context():
+            self.assertEqual(Secret.query.filter_by(clave="siem_db_password").count(), 1)
+
+    def test_6_si_rota_la_aes_key_el_secreto_se_vuelve_a_cifrar_con_la_nueva(self):
+        clave = secrets.token_hex(8)
+        os.environ["SERVICE_PASSWORD_SIEM"] = clave
+        os.environ["SECRET_SIEM_DB_PASSWORD"] = "valor-del-siem"
+        self.sembrar()
+        app.config["AES_KEY"] = os.urandom(32)
+        self.sembrar()
+        r = self.client.get("/secrets/siem_db_password", headers=self.con_token(self.token("svc-siem", clave)))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["valor"], "valor-del-siem")
+
+    def test_7_el_compose_guarda_la_base_de_datos_en_un_volumen(self):
+        ruta = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docker-compose.yml")
+        if not os.path.exists(ruta):
+            self.skipTest("docker-compose.yml no está en esta copia del repositorio")
+        with open(ruta, encoding="utf-8") as f:
+            compose = f.read()
+        bloque = compose.split("\n  identidad:", 1)[1].split("\n  ids:", 1)[0]
+        self.assertIn('DATABASE_URL: "sqlite:////data/identidad.db"', bloque)
+        self.assertIn("- identidad-data:/data", bloque)
+        self.assertIn("\n  identidad-data:", compose.split("\nvolumes:", 1)[1])
+
+
 class TestLogout(BaseTest):  # AAA-62
     def setUp(self):
         super().setUp()

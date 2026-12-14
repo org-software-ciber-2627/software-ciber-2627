@@ -1,11 +1,14 @@
 # Contrato de incidentes del SOAR
 
-> **Nota:** este documento describe el **modelo interno** `Incident` del módulo 6. El formato
-> público de la API (`GET /incidents` y el resto de endpoints) está en [`contract/README.md`](README.md).
+> **Nota:** la primera sección describe el **modelo interno** `Incident` del módulo 6. La segunda
+> sección fija el **contrato público congelado de `GET /incidents`** acordado con el Módulo 7
+> (Dashboard) en **HU12.2 (`SB-71`)**. El resto de endpoints está en [`contract/README.md`](README.md).
 
-Este documento define la estructura de un incidente utilizada por el módulo 6 (SOAR ligero).
+Este documento define tanto la estructura interna de un incidente como el contrato de exposición HTTP utilizado por el módulo 6 (SOAR ligero).
 
-## Modelo Incident
+---
+
+## 1. Modelo interno `Incident`
 
 ```json
 {
@@ -40,7 +43,7 @@ Este documento define la estructura de un incidente utilizada por el módulo 6 (
 | `created_at` | string ISO 8601 | Sí | Fecha y hora de creación del incidente |
 | `resolved_at` | string ISO 8601 / null | No | Fecha y hora de cierre del incidente (se rellena al pasar a `closed`) |
 | `priority` | string / null | No | Prioridad calculada por HU5 (ver `priority.md`) |
-| `source` | string / null | No | Productor de la alerta: `ids`, `honeypot` o `scanner` |
+| `source` | string / null | No | Productor de la alerta: `ids`, `honeypot`, `scanner` o `pentesting` |
 | `target_ip` | string / null | No | IP de destino |
 | `title` | string / null | No | Resumen legible de la alerta |
 | `description` | string / null | No | Explicación legible de la alerta |
@@ -66,3 +69,27 @@ Son los de HU6 (ver `status.md`):
 - `medium`
 - `high`
 - `critical`
+
+---
+
+## 2. Contrato público congelado de `GET /incidents` (HU12.2, `SB-71`)
+
+`GET /incidents` devuelve `200` con una lista directa de incidentes (`[]` si no hay ninguno). Es el
+formato acordado con el Módulo 7 (Dashboard): los campos nunca se renombran ni se eliminan; como mucho
+se añaden. Cada elemento tiene exactamente estos 18 campos (los 16 congelados el 25/11 más las dos
+métricas por incidente de HU17.2, `SB-82`, añadidas el 11/12):
+
+`id`, `alert_key`, `alert`, `first_seen`, `incident_id`, `alert_id`, `event_type`, `severity`,
+`priority`, `source_ip`, `status`, `created_at`, `resolved_at`, `mttd_seconds`, `mttr_seconds`,
+`applied_playbook`, `automation` y
+`responses`.
+
+- `alert` es la alerta cruda del SIEM con `credential` y `username` enmascarados como `"***"` (HU12.1).
+- `status` toma uno de los estados de la sección 1: `open`, `in_progress`, `contained` o `closed`.
+- `mttd_seconds` y `mttr_seconds` se calculan con las mismas fórmulas que `GET /metrics` (ver
+  `metrics.md`), pero para un solo incidente; valen `null` cuando no hay datos, nunca `0`.
+- `tests/test_contract_incidents.py` comprueba estas 18 claves, sus tipos y el enmascarado.
+
+El tipo, si admite `null` y el significado de cada campo, la regla de `applied_playbook` y los ejemplos
+están en [`contract/README.md`](README.md#get-incidents); hay respuestas reales en
+[`api-examples/incidents.json`](api-examples/incidents.json).

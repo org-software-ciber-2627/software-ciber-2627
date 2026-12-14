@@ -1,6 +1,8 @@
 package com.ciberurjc.siem.repositories;
-
 import com.ciberurjc.siem.models.Event;
+import com.ciberurjc.siem.models.EventHistoryQuery;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import com.ciberurjc.siem.exceptions.UnstorableEventException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
@@ -172,6 +174,82 @@ public class PostgresEventRepository implements EventRepository {
             .param("offset", offset)
             .query(this::mapEvent)
             .list();
+    }
+
+    @Override
+    public List<Event> findPage(int fetchLimit, EventHistoryQuery query) {
+
+        // Validamos los limites de paginacion
+        if (fetchLimit < 1 || fetchLimit > 501) {
+            throw new IllegalArgumentException(
+                    "Invalid repository pagination parameters");
+        }
+
+        // Almacenamos las condiciones y sus parametros
+        var conditions = new ArrayList<String>();
+        var parameters = new LinkedHashMap<String, Object>();
+
+        // Filtro por fuente
+        if (query.source() != null) {
+            conditions.add("source = :source");
+            parameters.put("source", query.source());
+        }
+
+        // Filtro por severidad
+        if (query.severity() != null) {
+            conditions.add("severity = :severity");
+            parameters.put("severity", query.severity());
+        }
+
+        // Limite temporal inferior inclusivo
+        if (query.from() != null) {
+            conditions.add("occurred_at >= :fromTimestamp");
+            parameters.put("fromTimestamp",
+                    toHistoryTimestampBound(query.from()));
+        }
+
+        // Limite temporal superior exclusivo
+        if (query.to() != null) {
+            conditions.add("occurred_at < :toTimestamp");
+            parameters.put("toTimestamp",
+                    toHistoryTimestampBound(query.to()));
+        }
+
+        // Construimos la consulta SQL
+        StringBuilder sql = new StringBuilder("""
+                SELECT event_id, occurred_at, source, event_type,
+                       severity, title, description, details,
+                       original_timestamp
+                FROM events
+                """);
+
+        // Combinamos las condiciones mediante AND
+        if (!conditions.isEmpty()) {
+            sql.append(" WHERE ");
+            sql.append(String.join(" AND ", conditions));
+        }
+
+        // Conservamos el orden y la paginacion originales
+        sql.append("""
+                 ORDER BY occurred_at DESC, source ASC, event_id ASC
+                 LIMIT :fetchLimit OFFSET :offset
+                """);
+
+        parameters.put("fetchLimit", fetchLimit);
+        parameters.put("offset", query.offset());
+
+        // Ejecutamos la consulta con parametros enlazados
+        return historyJdbc.sql(sql.toString())
+                .params(parameters)
+                .query(this::mapEvent)
+                .list();
+    }
+
+    private static OffsetDateTime toHistoryTimestampBound(Instant value) {
+        // Both >= and < preserve their exact comparison against stored microseconds at this boundary.
+        int remainingNanos = value.getNano() % 1_000;
+        Instant boundary = remainingNanos == 0 ? value : value.plusNanos(1_000 - remainingNanos);
+        return boundary.atOffset(ZoneOffset.UTC);
     }
 
     private Event mapEvent(ResultSet result, int rowNumber) throws SQLException {

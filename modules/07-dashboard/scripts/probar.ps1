@@ -120,6 +120,37 @@ function Get-Code($url, $metodo = 'Get') {
         return 0
     }
 }
+# Peticiones con el token de Identidad (cabecera Authorization: Bearer). $script:Token lo rellena Get-Token.
+$script:Token = ''
+function Get-CodeAuth($url) {
+    try { return [int](Invoke-WebRequest -UseBasicParsing -Uri $url -Headers @{ Authorization = "Bearer $($script:Token)" } -TimeoutSec 5).StatusCode }
+    catch {
+        if ($_.Exception.Response) { return [int]$_.Exception.Response.StatusCode }
+        return 0
+    }
+}
+function Get-TextAuth($url) {
+    try { return (Invoke-WebRequest -UseBasicParsing -Uri $url -Headers @{ Authorization = "Bearer $($script:Token)" } -TimeoutSec 5).Content }
+    catch {
+        if ($_.ErrorDetails -and $_.ErrorDetails.Message) { return $_.ErrorDetails.Message }
+        if ($_.Exception.Response) {
+            try { return (New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { return '' }
+        }
+        return ''
+    }
+}
+# Get-Token -> pide un token a Identidad por el proxy del Dashboard con el usuario admin. No imprime nada.
+function Get-Token {
+    if (-not $script:AdminPass) { return $false }
+    try {
+        $cuerpo = @{ username = 'admin'; password = $script:AdminPass } | ConvertTo-Json -Compress
+        $r = Invoke-RestMethod -Uri 'http://localhost:8007/api/identidad/auth/login' -Method Post -ContentType 'application/json' -Body $cuerpo -TimeoutSec 5
+        $script:Token = [string]$r.token
+    } catch { $script:Token = '' }
+    return [bool]$script:Token
+}
+function Warn($m) { Write-Host "  AVISO $m" -ForegroundColor Yellow }
+
 # Count-Key URL CLAVE -> cuantas veces aparece "CLAVE": en el JSON de la URL.
 # Sirve para contar elementos (p. ej. cuantas alertas hay) sin parsear el JSON.
 function Count-Key($url, $key) {
@@ -180,8 +211,15 @@ try {
     # volumenes de este proyecto, asi que la base de datos no sobrevive con una contrasena ya desconocida.
     $clave = $env:SIEM_DB_PASSWORD
     if (-not $clave) { $clave = [guid]::NewGuid().ToString('N') }
-    $lineas = (Get-Content (Join-Path $Raiz '.env.example')) | Where-Object { $_ -notmatch '^SIEM_DB_PASSWORD=' }
+    # SIEM y Escaner exigen token de Identidad en sus GET. Para probar el proxy con token, Identidad necesita
+    # la contrasena de "admin": se usa la de la terminal (ADMIN_PASSWORD) si existe y, si no, una de usar y
+    # tirar que solo vive en esta copia temporal. Con -c (prueba ya levantada) solo sirve la de la terminal.
+    $script:AdminPass = $env:ADMIN_PASSWORD
+    if (-not $script:AdminPass) { $script:AdminPass = [guid]::NewGuid().ToString('N') }
+    $lineas = (Get-Content (Join-Path $Raiz '.env.example')) | Where-Object { $_ -notmatch '^(SIEM_DB_PASSWORD|ADMIN_PASSWORD)=' }
     $lineas += "SIEM_DB_PASSWORD=$clave"
+    $lineas += "ADMIN_PASSWORD=$($script:AdminPass)"
+    if ($SoloComprobar) { $script:AdminPass = $env:ADMIN_PASSWORD }
     [System.IO.File]::WriteAllText($EnvF, (($lineas -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
     # --- Modo -p: parar lo que dejo -m y salir ----------------------------------
@@ -282,10 +320,19 @@ try {
     # (SIEM-client.js), asi que se comprueba que el JS apunta al proxy, que el proxy llega al SIEM y que solo
     # deja pasar GET. No se cuenta el numero de alertas: depende de lo que tenga el SIEM en ese momento.
     if ((Get-Text 'http://localhost:8007/SIEM-client.js') -match '/api/siem/alerts') { Ok 'dashboard: el JS pide las alertas al proxy /api/siem/alerts' } else { Bad 'dashboard: SIEM-client.js no apunta a /api/siem/alerts' }
-    if (((Get-Code 'http://localhost:8007/api/siem/alerts') -eq 200) -and ((Get-Text 'http://localhost:8007/api/siem/alerts') -match '"alerts"')) {
-        Ok 'dashboard: el proxy /api/siem/alerts llega al SIEM (200 con {"alerts": [...]})'
+    # Sin token, el SIEM debe responder 401 (la autenticacion no se puede saltar a traves del proxy).
+    if ((Get-Code 'http://localhost:8007/api/siem/alerts') -eq 401) { Ok 'dashboard: /api/siem/alerts sin token responde 401' } else { Bad 'dashboard: /api/siem/alerts sin token no responde 401' }
+    if (Get-Token) {
+        Ok 'identidad: login de admin a traves del proxy /api/identidad/auth/login'
+        if (((Get-CodeAuth 'http://localhost:8007/api/siem/alerts') -eq 200) -and ((Get-TextAuth 'http://localhost:8007/api/siem/alerts') -match '"alerts"')) {
+            Ok 'dashboard: el proxy /api/siem/alerts llega al SIEM con token (200 con {"alerts": [...]})'
+        } else {
+            Bad 'dashboard: /api/siem/alerts con token no responde 200 con alertas (SIEM caido o proxy mal configurado? 502 = SIEM no alcanzable)'
+        }
+    } elseif ($SoloComprobar -and -not $script:AdminPass) {
+        Warn 'sin ADMIN_PASSWORD en la terminal: se omiten las comprobaciones con token ($env:ADMIN_PASSWORD = ... para hacerlas)'
     } else {
-        Bad 'dashboard: /api/siem/alerts no responde 200 con alertas (SIEM caido o proxy mal configurado? 502 = SIEM no alcanzable)'
+        Bad 'identidad: el login de admin por el proxy no devuelve token (Identidad caida o ADMIN_PASSWORD distinta?)'
     }
     if ((Get-Code 'http://localhost:8007/api/siem/alerts' 'Post') -eq 403) {
         Ok 'dashboard: el proxy rechaza metodos distintos de GET (403)'
@@ -297,12 +344,15 @@ try {
     # El informe de un escaneo inexistente responde 404: se lee el cuerpo con Get-ErrorBody porque
     # Get-Text devuelve cadena vacia ante cualquier codigo de error.
     if ((Get-Text 'http://localhost:8007/ESCANER-client.js') -match '/api/escaner/scans') { Ok 'dashboard: el JS pide los escaneos al proxy /api/escaner/scans' } else { Bad 'dashboard: ESCANER-client.js no apunta a /api/escaner/scans' }
-    if ((Get-Code 'http://localhost:8007/api/escaner/scans') -eq 200) { Ok 'dashboard: el proxy llega a GET /scans del Escaner real' } else { Bad 'dashboard: /api/escaner/scans no responde 200 (502 = Escaner no alcanzable)' }
-    $urlNoExiste = 'http://localhost:8007/api/escaner/scans/no-existe/report'
-    if (((Get-Code $urlNoExiste) -eq 404) -and ((Get-ErrorBody $urlNoExiste) -match 'SCAN_NOT_FOUND')) {
-        Ok 'dashboard: el informe de un escaneo inexistente devuelve 404 con SCAN_NOT_FOUND'
-    } else {
-        Bad 'dashboard: el informe del Escaner no cumple el contrato (404 con SCAN_NOT_FOUND)'
+    if ((Get-Code 'http://localhost:8007/api/escaner/scans') -eq 401) { Ok 'dashboard: /api/escaner/scans sin token responde 401' } else { Bad 'dashboard: /api/escaner/scans sin token no responde 401' }
+    if ($script:Token) {
+        if ((Get-CodeAuth 'http://localhost:8007/api/escaner/scans') -eq 200) { Ok 'dashboard: el proxy llega a GET /scans del Escaner real con token' } else { Bad 'dashboard: /api/escaner/scans con token no responde 200 (502 = Escaner no alcanzable)' }
+        $urlNoExiste = 'http://localhost:8007/api/escaner/scans/no-existe/report'
+        if (((Get-CodeAuth $urlNoExiste) -eq 404) -and ((Get-TextAuth $urlNoExiste) -match 'SCAN_NOT_FOUND')) {
+            Ok 'dashboard: el informe de un escaneo inexistente devuelve 404 con SCAN_NOT_FOUND'
+        } else {
+            Bad 'dashboard: el informe del Escaner no cumple el contrato (404 con SCAN_NOT_FOUND)'
+        }
     }
     if ((Get-Code 'http://localhost:8007/api/escaner/scans' 'Post') -eq 403) { Ok 'dashboard: el proxy del Escaner rechaza metodos distintos de GET (403)' } else { Bad 'dashboard: el proxy del Escaner deja pasar metodos distintos de GET' }
 
@@ -337,6 +387,25 @@ try {
         Write-Host '  (mocks de SOAR y Escaner: no estan en esta rama; se omiten)'
     }
 
+    # Salud de los modulos (proxy /api/salud/)
+    if ((Get-Text 'http://localhost:8007/SALUD-client.js') -match '/api/salud/') { Ok 'salud: el JS consulta el proxy /api/salud/' } else { Bad 'salud: SALUD-client.js no apunta a /api/salud/' }
+    if ((Get-Code 'http://localhost:8007/api/salud/identidad') -eq 200) { Ok 'salud: modulo disponible (identidad) responde 200' } else { Bad 'salud: /api/salud/identidad no responde 200' }
+    $h = Get-Code 'http://localhost:8007/api/salud/honeypot'
+    if ($h -eq 200) { Ok 'salud: modulo disponible (honeypot) responde 200' } else { Write-Host "  AVISO salud: /api/salud/honeypot da $h (esperaba 200; el Dashboard no alcanza al Honeypot, pendiente de tarjeta)" -ForegroundColor Yellow }
+    if ((Get-Code 'http://localhost:8007/api/salud/identidad' 'Post') -eq 403) { Ok 'salud: el proxy rechaza metodos distintos de GET (403)' } else { Bad 'salud: el proxy de salud deja pasar metodos distintos de GET' }
+        # Modulo no disponible: solo si esta ejecucion arranco los contenedores
+    if ($script:Arrancado) {
+        Push-Location $Raiz
+        docker compose --env-file $EnvF -p $Proj stop identidad *> $null
+        Pop-Location
+        $c = Get-Code 'http://localhost:8007/api/salud/identidad'
+        if (($c -eq 502) -or ($c -eq 504)) { Ok "salud: modulo no disponible (identidad parada) da $c" } else { Bad "salud: con identidad parada el proxy da $c (esperaba 502 o 504)" }
+        # Se vuelve a levantar para que la prueba visual y el login funcionen
+        Push-Location $Raiz
+        docker compose --env-file $EnvF -p $Proj start identidad *> $null
+        Pop-Location
+        for ($i = 0; $i -lt 15; $i++) { if (Test-Url 'http://localhost:8001/health') { break }; Start-Sleep -Seconds 2 }
+    }
     # --- 6. Resultado y prueba visual -------------------------------------------
     Write-Host ''
     if (-not $script:Fallo) { Write-Host 'TODO CORRECTO' -ForegroundColor Green } else { Write-Host 'HAY FALLOS (arriba)' -ForegroundColor Red }

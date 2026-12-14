@@ -59,21 +59,41 @@ public class SshHoneypotServer {
         sshd.setKeyPairProvider(new SimpleGeneratorHostKeyProvider(Paths.get(hostKeyPath)));
         CoreModuleProperties.SERVER_IDENTIFICATION.set(sshd, serverVersion);
         sshd.setServerProxyAcceptor(new ProxyProtocolAcceptor());
-        // Al crear la sesión todavía hay la IP del proxy. Un escaneo no manda saludo, por eso también al cerrar
         sshd.addSessionListener(new SessionListener() {
             @Override
-            public void sessionPeerIdentificationReceived(Session session, String version, List<String> extraLines) {
+            public void sessionCreated(Session session) {
+                if (session instanceof ServerSession serverSession
+                        && serverSession.getClientAddress() instanceof InetSocketAddress inet) {
+                    detectorEscaneoService.registrarConexion(
+                            inet.getAddress().getHostAddress(), "honeypot-ssh", Instant.now(),
+                            claveSesion(serverSession));
+                }
+            }
+
+            @Override
+            public void sessionPeerIdentificationReceived(
+                    Session session,
+                    String version,
+                    List<String> extraLines
+            ) {
                 registrarContacto(session);
             }
 
             @Override
             public void sessionClosed(Session session) {
+                if (session instanceof ServerSession serverSession
+                        && serverSession.getClientAddress() instanceof InetSocketAddress inet) {
+                    detectorEscaneoService.registrarCierreSinCredenciales(
+                            inet.getAddress().getHostAddress(), "honeypot-ssh", Instant.now(),
+                            claveSesion(serverSession));
+                }
                 registrarContacto(session);
             }
         });
 
         // Contraseña (también cubre keyboard-interactive, que MINA delega aquí)
         sshd.setPasswordAuthenticator((username, password, session) -> {
+            detectorEscaneoService.marcarCredencial(claveSesion(session));
             notifyListeners(buildAttempt(session, username,
                     SshAttemptData.AuthMethod.PASSWORD, password, null));
             return false;
@@ -81,6 +101,7 @@ public class SshHoneypotServer {
 
         // Clave pública: se registra la huella y se rechaza
         sshd.setPublickeyAuthenticator((username, key, session) -> {
+            detectorEscaneoService.marcarCredencial(claveSesion(session));
             notifyListeners(buildAttempt(session, username,
                     SshAttemptData.AuthMethod.PUBLIC_KEY, null, KeyUtils.getFingerPrint(key)));
             return false;
@@ -88,6 +109,10 @@ public class SshHoneypotServer {
 
         sshd.start();
         log.info("Honeypot SSH escuchando en el puerto {}", port);
+    }
+
+    private static String claveSesion(Session session) {
+        return "ssh-" + System.identityHashCode(session);
     }
 
     private void registrarContacto(Session session) {

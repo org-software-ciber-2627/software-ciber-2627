@@ -21,15 +21,42 @@ Monorepo compartido de la asignatura Ingeniería del Software (3º Grado en Cibe
 cp .env.example .env
 ```
 
-Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y las variables `SERVICE_PASSWORD_*` que requiere la integración. Si `SIEM_DB_PASSWORD` está vacía, Docker Compose no arranca. Usa valores locales de prueba y no compartas ni subas el archivo `.env`.
+Antes de arrancar, edita `.env` y rellena `SIEM_DB_PASSWORD` y `PENTEST_DB_PASSWORD` para que Compose pueda iniciar las bases de datos; `JWT_SECRET_KEY` y `ADMIN_PASSWORD` para iniciar sesión en el Dashboard; y las variables `SERVICE_PASSWORD_*` que requiere la integración. `SECRET_SIEM_DB_PASSWORD` debe coincidir con `SIEM_DB_PASSWORD`. Usa valores locales de prueba y no compartas ni subas `.env`.
 
 ```bash
-docker compose up --build
+docker compose up --build -d
+docker compose ps
 ```
-
+Espera a que los ocho módulos aparezcan como healthy antes de continuar con el escenario.
 
 
 Cada módulo responde en `http://localhost:80NN/health` con `{"status":"ok","module":"NN-nombre"}`.
+
+
+## Escenario de demostración de extremo a extremo (§3.7)
+
+Este recorrido debe ejecutarse en directo, sin mocks y con la plataforma desplegada:
+
+1. Iniciar sesión una sola vez en el Dashboard con una cuenta del Módulo 1 (Identidad).
+2. El equipo de Pentesting lanza una campaña de fuerza bruta y escaneo siguiendo el procedimiento CampañaE2E del [README de Pentesting](modules/08-pentesting/README.md).
+3. Comprobar la detección del [Honeypot](modules/03-honeypot/README.md) y el [IDS](modules/02-ids/README.md), y los hallazgos del último escaneo del [Escáner](modules/04-escaner/README.md).
+4. Comprobar que el [SIEM](modules/05-siem/README.md) genera una alerta priorizada.
+5. Comprobar en el [SOAR](modules/06-soar/README.md) el incidente, el playbook de bloqueo simulado y las métricas MTTD y MTTR.
+6. Confirmar en el [Dashboard](modules/07-dashboard/README.md) que se muestran la alerta, el incidente, los hallazgos, la actividad del Honeypot y la salud de los ocho módulos.
+
+
+## Plan de release y checklist de despliegue (DASHG7-161)
+
+| Fecha | Hito y comprobación | Responsable |
+|---|---|---|
+| 26/11/2026 | Contratos congelados; confirmar contratos de los ocho módulos. | Embajador de cada equipo |
+| 05/12/2026 | Feature freeze; no añadir funcionalidades nuevas. | Embajador de cada equipo |
+| 11/12/2026 | Code freeze; aceptar solo correcciones de defectos y comprobar que el CI está en verde. | Responsable de release: embajador del Dashboard |
+| 13/12/2026 | Desplegar la release candidate; verificar los ocho healthchecks y ejecutar el escenario §3.7. | Embajador del Dashboard, con apoyo de los equipos responsables |
+| 15/12/2026 | Sprint Review; presentar la release candidate y los resultados de las pruebas. | Embajador del Dashboard y embajadores de los equipos |
+
+La rama `release/sprint-3` se creará desde el SHA candidato aceptado. No se incorporarán cambios directamente: las correcciones deberán revisarse y superar el CI antes de entrar en la release.
+
 
 ## Flujo de trabajo
 

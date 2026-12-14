@@ -2,7 +2,7 @@
 
 ## Estado y alcance
 
-Este documento especifica el diseño de `GET /events` para HU10.
+Este documento especifica el diseño original de `GET /events` para HU10. La [extensión de filtros de HU11](history-filters.md) describe la consulta autenticada y paginada con los parámetros acordados en SEM-28.
 
 HU10 consulta los eventos realmente almacenados en PostgreSQL mediante el repositorio de HU8. No crea otra base de datos ni modifica el formato de ingesta. `POST /events` conserva su función de recepción; `GET /events` añade la consulta sobre la misma ruta.
 

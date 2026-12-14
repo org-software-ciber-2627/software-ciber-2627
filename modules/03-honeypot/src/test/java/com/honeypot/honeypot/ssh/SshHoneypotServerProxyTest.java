@@ -1,6 +1,7 @@
 package com.honeypot.honeypot.ssh;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.mock;
@@ -70,6 +71,8 @@ class SshHoneypotServerProxyTest {
         }
 
         verify(detector, timeout(5000)).registrarContacto(eq("203.0.113.8"), eq("honeypot-ssh"), any());
+        verify(detector, timeout(5000)).registrarCierreSinCredenciales(
+                eq("203.0.113.8"), eq("honeypot-ssh"), any(), anyString());
     }
 
     // HP-122: sin cabecera PROXY se sigue usando la IP de la conexión

@@ -2,6 +2,7 @@ package com.honeypot.honeypot.ftp;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.after;
@@ -69,6 +70,8 @@ class FtpHoneypotProxyTest {
         }
 
         verify(ftpEventService, timeout(5000)).registrarConexion("203.0.113.10");
+        verify(ftpEventService, timeout(5000))
+                .registrarCierreSinCredenciales(eq("203.0.113.10"), anyString());
     }
 
     // HP-122: sin cabecera PROXY se sigue usando la IP de la conexión
